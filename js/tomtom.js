@@ -148,7 +148,7 @@ export async function chargersAlong(points, o = {}) {
 }
 // Ersatz: Umkreissuche an Punkten entlang der Strecke (falls die Streckensuche nichts liefert)
 export async function chargersBySampling(points, o = {}) {
-  const radius = Math.max(4000, (o.maxDetourKm || 10) * 1000 + 2000), step = radius * 1.6;
+  const radius = Math.max(8000, (o.maxDetourKm || 10) * 1000 + 3000), step = radius * 1.7;
   const samples = [points[0]]; let acc = 0;
   for (let i = 1; i < points.length; i++) { acc += dist(points[i - 1], points[i]); if (acc >= step) { samples.push(points[i]); acc = 0; } }
   samples.push(points[points.length - 1]);

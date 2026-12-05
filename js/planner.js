@@ -65,11 +65,17 @@ export async function loadChargers(rt, cum, minKW) {
   }
   const out = new Map(), errs = [];
   const results = await Promise.allSettled(segs.map(([a, b]) => chargersAlong(rt.points.slice(a, b + 1), { minKW, maxDetourKm: S.plan.maxDetourKm })));
-  results.forEach(r => { if (r.status === 'fulfilled') r.value.forEach(c => out.set(c.id, c)); else errs.push(r.reason?.message || String(r.reason)); });
-  // Nichts gefunden? Dann Umkreissuche entlang der Strecke
-  if (out.size < 8 * segs.length && rt.source === 'TomTom') {
-    try { (await chargersBySampling(rt.points, { minKW, maxDetourKm: Math.max(S.plan.maxDetourKm, 3) })).forEach(c => out.set(c.id, c)); }
-    catch (e) { errs.push(e.message); }
+  const thinSegs = [];
+  results.forEach((r, k) => {
+    if (r.status === 'fulfilled') r.value.forEach(c => out.set(c.id, c)); else errs.push(r.reason?.message || String(r.reason));
+    if (r.status !== 'fulfilled' || r.value.length < 8) thinSegs.push(segs[k]);
+  });
+  // Abschnitte mit wenigen Treffern zusätzlich per Umkreissuche absuchen
+  if (thinSegs.length && rt.source === 'TomTom') {
+    for (const [a, b] of thinSegs) {
+      try { (await chargersBySampling(rt.points.slice(a, b + 1), { minKW, maxDetourKm: Math.max(S.plan.maxDetourKm, 3) })).forEach(c => out.set(c.id, c)); }
+      catch (e) { errs.push(e.message); }
+    }
   }
   loadChargers.errors = [...new Set([...errs, ...searchLog.splice(0)])];
   const list = [...out.values()];
