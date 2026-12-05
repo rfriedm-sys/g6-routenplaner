@@ -129,18 +129,20 @@ export async function chargersAlong(points, o = {}) {
   if (!hasKey()) return chargersOverpass(points, o);
   const body = JSON.stringify({ route: { points: thin(points, 300).map(q => ({ lat: +q.lat.toFixed(5), lon: +q.lon.toFixed(5) })) } });
   const detour = String(Math.min(3600, Math.max(300, Math.round((o.maxDetourKm || 10) * 90))));
-  // Mehrere Suchwörter, Ergebnisse zusammenführen (TomTom gleicht den Suchtext auch mit Namen ab)
-  const variants = ['electric vehicle station', 'charging station', 'EV charging'];
+  // Wichtig (am echten TomTom getestet): mit categorySet liefert searchAlongRoute 0 Treffer.
+  // Deshalb Suchtext ohne Kategorie, Leistung über minPowerKW, Kategorie 7309 danach in der App prüfen.
+  // Zwei Durchgänge: zuerst nur starke Lader (Wunsch-Mindestleistung), dann ab 50 kW als Reserve.
+  const passes = [...new Set([o.highKW || o.minKW || 150, o.minKW || 50])];
   const out = new Map(); let lastErr = null;
-  for (const q of variants) {
-    const p = new URLSearchParams({ key: S.tomtomKey, maxDetourTime: detour, limit: '20', spreadingMode: 'plan', categorySet: '7309' });
+  for (const kw of passes) {
+    const p = new URLSearchParams({ key: S.tomtomKey, maxDetourTime: detour, limit: '20', spreadingMode: 'plan', minPowerKW: String(kw) });
     try {
       searchStats.calls++;
-      const j = await getJSONRetry(`${TT}/search/2/searchAlongRoute/${encodeURIComponent(q)}.json?${p}`,
+      const j = await getJSONRetry(`${TT}/search/2/searchAlongRoute/${encodeURIComponent('charging station')}.json?${p}`,
         { method: 'POST', headers: { 'Content-Type': 'application/json' }, body }, 'TomTom Ladesuche');
-      (j.results || []).map(normPOI).filter(c => c && kwOK(c, o.minKW)).forEach(c => out.set(c.id, c));
+      (j.results || []).map(normPOI).filter(Boolean).forEach(c => out.set(c.id, c));
     } catch (e) { lastErr = e; searchLog.push(e.message); }
-    await sleep(150);
+    await sleep(120);
   }
   searchStats.along += out.size;
   if (!out.size && lastErr) throw lastErr;
@@ -170,6 +172,8 @@ export async function chargersNear(c, radiusM = 25000, minKW = 50) {
   return (j.results || []).map(r => normPOI(r)).filter(c => c && kwOK(c, minKW));
 }
 function normPOI(r) {
+  const cats = (r.poi?.categorySet || []).map(c => c.id);
+  if (cats.length && !cats.includes(7309)) return null;   // nur Ladestationen
   const cons = r.chargingPark?.connectors || [];
   const dc = cons.filter(c => /DC/i.test(c.currentType || '') || (c.ratedPowerKW || 0) > 43);
   const maxKW = Math.max(0, ...cons.map(c => c.ratedPowerKW || 0));
@@ -256,12 +260,10 @@ export async function diagnose() {
   };
   let pts = [A, B];
   await test('Routing Pitești–A1', async () => { const [r] = await route([A, B], {}); pts = r.points; return `${Math.round(r.km)} km, ${r.points.length} Punkte`; });
-  for (const q of ['electric vehicle station', 'charging station', 'EV charging']) {
-    await test(`Streckensuche „${q}“`, async () => {
-      const p = new URLSearchParams({ key: S.tomtomKey, maxDetourTime: '600', limit: '20', spreadingMode: 'plan', categorySet: '7309' });
-      const j = await getJSON(`${TT}/search/2/searchAlongRoute/${encodeURIComponent(q)}.json?${p}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ route: { points: thin(pts, 300).map(x => ({ lat: x.lat, lon: x.lon })) } }) }, 'Diagnose');
-      const r = (j.results || []).map(normPOI);
-      return `${r.length} Treffer: ` + r.slice(0, 6).map(c => `${c.name} (${Math.round(c.maxKW)} kW)`).join(', ');
+  for (const kw of [150, 50]) {
+    await test(`Streckensuche ab ${kw} kW`, async () => {
+      const r = await chargersAlong(pts, { highKW: kw, minKW: kw, maxDetourKm: 5 });
+      return `${r.length} Treffer: ` + r.slice(0, 8).map(c => `${c.name} (${Math.round(c.maxKW)} kW)`).join(', ');
     });
   }
   await test('Umkreissuche Pitești 10 km', async () => {

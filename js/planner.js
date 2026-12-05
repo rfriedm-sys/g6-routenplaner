@@ -64,11 +64,11 @@ export async function loadChargers(rt, cum, minKW) {
     if (cum.d[i] - cum.d[start] >= segM || i === rt.points.length - 1) { segs.push([start, i]); start = i; }
   }
   const out = new Map(), errs = [];
-  const results = await Promise.allSettled(segs.map(([a, b]) => chargersAlong(rt.points.slice(a, b + 1), { minKW, maxDetourKm: S.plan.maxDetourKm })));
+  const results = await Promise.allSettled(segs.map(([a, b]) => chargersAlong(rt.points.slice(a, b + 1), { minKW, highKW: S.plan.minKW, maxDetourKm: S.plan.maxDetourKm })));
   const thinSegs = [];
   results.forEach((r, k) => {
     if (r.status === 'fulfilled') r.value.forEach(c => out.set(c.id, c)); else errs.push(r.reason?.message || String(r.reason));
-    if (r.status !== 'fulfilled' || r.value.length < 8) thinSegs.push(segs[k]);
+    if (r.status !== 'fulfilled' || r.value.length < 3) thinSegs.push(segs[k]);
   });
   // Abschnitte mit wenigen Treffern zusätzlich per Umkreissuche absuchen
   if (thinSegs.length && rt.source === 'TomTom') {

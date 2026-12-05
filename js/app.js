@@ -5,8 +5,9 @@ import { obd } from './obd.js';
 import { Nav } from './nav.js';
 import { Stats } from './stats.js';
 
-export const VERSION = '0.1.7';
+export const VERSION = '0.1.8';
 const NEWS = [
+  ['0.1.8', ['Ladesuche repariert: TomTom-Streckensuche lieferte mit Kategoriefilter keine Treffer – jetzt ohne Filter, mit Mindestleistung, in zwei Durchgängen']],
   ['0.1.7', ['Ladesuche: alle Suchwörter zusammengeführt, Leistung erst in der App gefiltert, Pausen gegen TomTom-Limits; Statuszeile zeigt Trefferzahlen; „Ladesuche testen“ unter Einstellungen']],
   ['0.1.6', ['Ladesuche robuster: mehrere Suchvarianten bei TomTom, sonst Umkreissuche entlang der Strecke; Fehler von TomTom werden angezeigt']],
   ['0.1.5', ['Neuer Ladeanbieter OMV / Petrom', 'Eigene Ladeanbieter anlegen, und Suchbegriffe je Anbieter, um Stationen zuzuordnen (z. B. „supernova“ → Eldrive)']],
