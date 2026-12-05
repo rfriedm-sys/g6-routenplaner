@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>G6 OBD-Test</title>
+<style>
+  :root { --bg:#14171c; --card:#1d2128; --fg:#e8eaed; --mut:#9aa0a6; --acc:#5fc4b8; --bad:#e8715f; --warn:#e8b84f; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:18px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--fg); }
+  header { padding:20px 24px; border-bottom:1px solid #2a2f37; }
+  h1 { margin:0; font-size:26px; } h1 span { color:var(--acc); }
+  main { padding:20px 24px; display:grid; gap:18px; max-width:1100px; }
+  .card { background:var(--card); border-radius:14px; padding:18px 20px; }
+  h2 { margin:0 0 12px; font-size:20px; }
+  .row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+  button { font:inherit; padding:14px 22px; border-radius:10px; border:1px solid #3a404a; background:#262b33; color:var(--fg); cursor:pointer; }
+  button.primary { background:var(--acc); color:#0d1f1d; border:0; font-weight:600; }
+  button:disabled { opacity:.4; }
+  input { font:inherit; padding:12px 14px; border-radius:10px; border:1px solid #3a404a; background:#111418; color:var(--fg); min-width:200px; }
+  .ok { color:var(--acc); } .bad { color:var(--bad); } .warn { color:var(--warn); }
+  table { border-collapse:collapse; width:100%; } td { padding:6px 4px; border-bottom:1px solid #2a2f37; vertical-align:top; }
+  td:first-child { color:var(--mut); width:42%; }
+  pre { background:#0e1013; border-radius:10px; padding:12px; max-height:360px; overflow:auto; font-size:14px; white-space:pre-wrap; margin:0; }
+  .big { font-size:40px; font-weight:700; }
+  small { color:var(--mut); }
+</style>
+</head>
+<body>
+<header><h1>G6 <span>OBD-Test</span> <small>· prüft Browser und iCar Pro 2S</small></h1></header>
+<main>
+
+<section class="card">
+  <h2>1 · Browser-Fähigkeiten</h2>
+  <table id="caps"></table>
+  <p><small>Diese Seite im Browser des G6 öffnen. Mach ein Foto von dieser Tabelle und schick es mir.</small></p>
+</section>
+
+<section class="card">
+  <h2>2 · Adapter verbinden</h2>
+  <p><small>Auto an, Adapter steckt im OBD-Port. Den iCar Pro 2S vorher <b>nicht</b> in den Bluetooth-Einstellungen des Autos koppeln, die Auswahl kommt direkt vom Browser.</small></p>
+  <div class="row">
+    <button class="primary" id="btnConnect">Mit iCar Pro 2S verbinden</button>
+    <button id="btnInit" disabled>Initialisieren</button>
+    <button id="btnDisconnect" disabled>Trennen</button>
+  </div>
+  <p id="connState"><small>Nicht verbunden.</small></p>
+</section>
+
+<section class="card">
+  <h2>3 · Daten lesen</h2>
+  <div class="row">
+    <button id="btnVolt" disabled>12-V-Spannung</button>
+    <button id="btnPids" disabled>Unterstützte Standard-PIDs</button>
+    <button id="btnStd" disabled>Standardwerte (Tempo, Temp., Ladestand)</button>
+    <button id="btnScanEcu" disabled>Steuergeräte suchen</button>
+  </div>
+  <div class="row" style="margin-top:14px">
+    <input id="cmd" placeholder="eigener Befehl, z. B. ATSH7E4 oder 22F190">
+    <button id="btnSend" disabled>Senden</button>
+  </div>
+  <table id="vals" style="margin-top:14px"></table>
+</section>
+
+<section class="card">
+  <h2>Protokoll</h2>
+  <div class="row" style="margin-bottom:10px">
+    <button id="btnCopy">Protokoll kopieren</button>
+    <button id="btnClear">Leeren</button>
+  </div>
+  <pre id="log"></pre>
+</section>
+
+</main>
+<script>
+"use strict";
+// ---------- Logging ----------
+const logEl = document.getElementById('log');
+const lines = [];
+function log(msg, cls) {
+  const t = new Date().toLocaleTimeString('de-DE');
+  lines.push(`[${t}] ${msg}`);
+  logEl.textContent = lines.join('\n');
+  logEl.scrollTop = logEl.scrollHeight;
+}
+document.getElementById('btnClear').onclick = () => { lines.length = 0; logEl.textContent = ''; };
+document.getElementById('btnCopy').onclick = async () => {
+  const txt = capsText() + '\n\n' + lines.join('\n');
+  try { await navigator.clipboard.writeText(txt); log('Protokoll in die Zwischenablage kopiert.'); }
+  catch { log('Kopieren nicht möglich. Bitte Bildschirmfoto machen.'); }
+};
+
+// ---------- 1. Fähigkeiten ----------
+const caps = [];
+function cap(name, ok, detail) { caps.push([name, ok, detail || '']); }
+function capsText() { return caps.map(c => `${c[0]}: ${c[1] === true ? 'ja' : c[1] === false ? 'NEIN' : c[1]} ${c[2]}`).join('\n'); }
+async function checkCaps() {
+  cap('Browser', navigator.userAgent, '');
+  cap('Bildschirm', `${screen.width}×${screen.height} @${devicePixelRatio}x · Fenster ${innerWidth}×${innerHeight}`);
+  cap('Sichere Verbindung (HTTPS)', window.isSecureContext, window.isSecureContext ? '' : '– Web Bluetooth braucht HTTPS');
+  const hasBt = !!navigator.bluetooth;
+  cap('Web Bluetooth vorhanden', hasBt);
+  if (hasBt && navigator.bluetooth.getAvailability) {
+    try { cap('Bluetooth-Funk verfügbar', await navigator.bluetooth.getAvailability()); } catch (e) { cap('Bluetooth-Funk verfügbar', '?', e.message); }
+  }
+  cap('Web Serial', 'serial' in navigator);
+  cap('GPS (Geolocation)', 'geolocation' in navigator);
+  let ls = false; try { localStorage.setItem('_t', '1'); localStorage.removeItem('_t'); ls = true; } catch {}
+  cap('Lokaler Speicher', ls);
+  cap('Sprachausgabe', 'speechSynthesis' in window);
+  cap('Bildschirm wach halten', 'wakeLock' in navigator);
+  cap('WebGL (für TomTom-Karte)', (() => { try { return !!document.createElement('canvas').getContext('webgl2') || !!document.createElement('canvas').getContext('webgl'); } catch { return false; } })());
+  cap('Service Worker (Offline)', 'serviceWorker' in navigator);
+  renderCaps();
+  if ('geolocation' in navigator) {
+    navigator.geolocation.getCurrentPosition(
+      p => { cap('GPS-Position', true, `±${Math.round(p.coords.accuracy)} m`); renderCaps(); },
+      e => { cap('GPS-Position', false, e.message); renderCaps(); },
+      { enableHighAccuracy: true, timeout: 15000 });
+  }
+}
+function renderCaps() {
+  document.getElementById('caps').innerHTML = caps.map(([n, ok, d]) => {
+    const v = ok === true ? '<span class="ok">✓ ja</span>' : ok === false ? '<span class="bad">✗ nein</span>' : `<span>${String(ok).replace(/</g,'&lt;')}</span>`;
+    return `<tr><td>${n}</td><td>${v} <small>${d}</small></td></tr>`;
+  }).join('');
+}
+checkCaps();
+
+// ---------- 2. BLE-Verbindung ----------
+// Bekannte BLE-Dienste von ELM327-Adaptern (Vgate iCar Pro BLE nutzt meist FFF0 / FFE0).
+const SERVICES = [0xfff0, 0xffe0, 0x18f0, 'e7810a71-73ae-499d-8c15-faa9aef0c3f2', '0000fff0-0000-1000-8000-00805f9b34fb'];
+let device, writeChar, notifyChar, rxBuf = '', pending = null;
+const dec = new TextDecoder(), enc = new TextEncoder();
+
+function setConnected(on) {
+  ['btnInit','btnDisconnect','btnVolt','btnPids','btnStd','btnScanEcu','btnSend'].forEach(id => document.getElementById(id).disabled = !on);
+  document.getElementById('btnConnect').disabled = on;
+}
+function state(html) { document.getElementById('connState').innerHTML = html; }
+
+document.getElementById('btnConnect').onclick = async () => {
+  if (!navigator.bluetooth) { state('<span class="bad">Dieser Browser kann kein Web Bluetooth.</span>'); log('Web Bluetooth fehlt.'); return; }
+  try {
+    log('Suche Bluetooth-Geräte …');
+    device = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: SERVICES });
+    log(`Gewählt: ${device.name || '(ohne Namen)'} · id ${device.id}`);
+    device.addEventListener('gattserverdisconnected', () => { log('Verbindung getrennt.'); state('<small>Getrennt.</small>'); setConnected(false); });
+    const server = await device.gatt.connect();
+    log('GATT verbunden. Suche Dienste …');
+    const services = await server.getPrimaryServices();
+    for (const s of services) {
+      const chars = await s.getCharacteristics();
+      for (const c of chars) {
+        const p = c.properties;
+        log(`  Dienst ${s.uuid} · Merkmal ${c.uuid} · ${[p.read&&'read',p.write&&'write',p.writeWithoutResponse&&'writeNoResp',p.notify&&'notify',p.indicate&&'indicate'].filter(Boolean).join(',')}`);
+        if (!notifyChar && (p.notify || p.indicate)) notifyChar = c;
+        if (!writeChar && (p.write || p.writeWithoutResponse)) writeChar = c;
+      }
+    }
+    if (!writeChar || !notifyChar) throw new Error('Kein passendes Schreib-/Lese-Merkmal gefunden.');
+    await notifyChar.startNotifications();
+    notifyChar.addEventListener('characteristicvaluechanged', onData);
+    state(`<span class="ok">Verbunden mit ${device.name || 'Adapter'}</span>`);
+    setConnected(true);
+    await init();
+  } catch (e) {
+    log('Fehler: ' + e.message);
+    state(`<span class="bad">${e.message}</span>`);
+  }
+};
+document.getElementById('btnDisconnect').onclick = () => { if (device?.gatt?.connected) device.gatt.disconnect(); };
+
+function onData(ev) {
+  rxBuf += dec.decode(ev.target.value);
+  if (rxBuf.includes('>')) {
+    const resp = rxBuf.replace('>', '').replace(/\r/g, '\n').split('\n').map(s => s.trim()).filter(Boolean).join(' | ');
+    rxBuf = '';
+    if (pending) { const p = pending; pending = null; p(resp); }
+  }
+}
+function send(cmd, timeout = 4000) {
+  return new Promise(async (resolve) => {
+    const timer = setTimeout(() => { pending = null; log(`→ ${cmd}  ← (keine Antwort)`); resolve(null); }, timeout);
+    pending = (r) => { clearTimeout(timer); log(`→ ${cmd}  ← ${r}`); resolve(r); };
+    const data = enc.encode(cmd + '\r');
+    try {
+      if (writeChar.properties.writeWithoutResponse) await writeChar.writeValueWithoutResponse(data);
+      else await writeChar.writeValue(data);
+    } catch (e) { clearTimeout(timer); pending = null; log('Senden fehlgeschlagen: ' + e.message); resolve(null); }
+  });
+}
+async function init() {
+  log('Initialisiere ELM327 …');
+  for (const c of ['ATZ', 'ATE0', 'ATL0', 'ATS0', 'ATH1', 'ATSP0', 'ATI', 'AT@1', 'STI']) await send(c, c === 'ATZ' ? 6000 : 3000);
+  const r = await send('0100', 10000);
+  if (r && /41\s?00/.test(r.replace(/\s/g, ''))) log('✓ Auto antwortet auf Standard-OBD.');
+  else log('Auto antwortet nicht auf 0100. Zündung an? Evtl. Gateway gesperrt.');
+  await send('ATDPN');
+}
+document.getElementById('btnInit').onclick = init;
+
+// ---------- 3. Daten ----------
+const vals = {};
+function setVal(k, v) { vals[k] = v; document.getElementById('vals').innerHTML = Object.entries(vals).map(([a,b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join(''); }
+function bytes(resp, pidHex) {
+  if (!resp) return null;
+  const clean = resp.replace(/\|/g, ' ').replace(/\s+/g, '');
+  const i = clean.indexOf('41' + pidHex);
+  if (i < 0) return null;
+  const hex = clean.slice(i + 4);
+  const out = []; for (let j = 0; j + 1 < hex.length && out.length < 8; j += 2) out.push(parseInt(hex.substr(j, 2), 16));
+  return out;
+}
+document.getElementById('btnVolt').onclick = async () => { const r = await send('ATRV'); setVal('12-V-Batterie', r || '–'); };
+document.getElementById('btnPids').onclick = async () => {
+  const supported = [];
+  for (const base of ['00','20','40','60','80','A0']) {
+    const b = bytes(await send('01' + base, 6000), base);
+    if (!b || b.length < 4) break;
+    for (let i = 0; i < 32; i++) if (b[i >> 3] & (0x80 >> (i & 7))) supported.push((parseInt(base, 16) + i + 1).toString(16).toUpperCase().padStart(2, '0'));
+    if (!(b[3] & 1)) break;
+  }
+  setVal('Unterstützte PIDs (Modus 01)', supported.join(' ') || 'keine Antwort');
+};
+document.getElementById('btnStd').onclick = async () => {
+  const defs = [
+    ['0D', 'Tempo', b => b[0] + ' km/h'],
+    ['46', 'Außentemperatur', b => (b[0] - 40) + ' °C'],
+    ['05', 'Kühlmitteltemperatur', b => (b[0] - 40) + ' °C'],
+    ['5B', 'Hochvolt-Akku Rest (PID 5B)', b => (b[0] * 100 / 255).toFixed(1) + ' %'],
+    ['5C', 'Öltemperatur / Antrieb', b => (b[0] - 40) + ' °C'],
+    ['A6', 'Kilometerstand', b => (((b[0] << 24) | (b[1] << 16) | (b[2] << 8) | b[3]) / 10).toFixed(1) + ' km'],
+    ['31', 'Strecke seit Fehlerlöschen', b => ((b[0] << 8) | b[1]) + ' km'],
+    ['42', 'Steuergeräte-Spannung', b => (((b[0] << 8) | b[1]) / 1000).toFixed(2) + ' V'],
+  ];
+  for (const [pid, name, f] of defs) {
+    const b = bytes(await send('01' + pid, 5000), pid);
+    setVal(name, b && b.length ? f(b) : '<span class="mut">nicht unterstützt</span>');
+  }
+};
+document.getElementById('btnScanEcu').onclick = async () => {
+  // Fragt typische Steuergeräte-Adressen (11-bit CAN) per UDS 22 F190 (VIN) / 22 F187 (Teilenummer) ab.
+  await send('ATSP6'); await send('ATH1'); await send('ATCAF1');
+  const found = [];
+  for (const id of ['7E0','7E1','7E2','7E3','7E4','7E5','7E6','7E7','7A0','7B0','740','750','760','770','710','720','730','7C0','7D0']) {
+    await send('ATSH' + id);
+    const r = await send('22F190', 1500);
+    if (r && /62\s?F1\s?90/.test(r.replace(/\s/g,''))) found.push(id + ' (antwortet)');
+    else if (r && /7F/.test(r)) found.push(id + ' (antwortet, abgelehnt)');
+  }
+  await send('ATSH7DF');
+  setVal('Gefundene Steuergeräte', found.join(', ') || 'keine');
+};
+document.getElementById('btnSend').onclick = async () => {
+  const c = document.getElementById('cmd').value.trim().toUpperCase();
+  if (c) { const r = await send(c, 6000); setVal('Antwort auf ' + c, r || '(keine)'); }
+};
+</script>
+</body>
+</html>
