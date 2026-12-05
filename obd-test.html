@@ -56,6 +56,9 @@
     <button id="btnScanEcu" disabled>Steuergeräte suchen</button>
   </div>
   <div class="row" style="margin-top:14px">
+    <button class="primary" id="btnXpeng" disabled>XPENG-Werte lesen (Akku, Temperatur …)</button>
+  </div>
+  <div class="row" style="margin-top:14px">
     <input id="cmd" placeholder="eigener Befehl, z. B. ATSH7E4 oder 22F190">
     <button id="btnSend" disabled>Senden</button>
   </div>
@@ -134,7 +137,7 @@ let device, writeChar, notifyChar, rxBuf = '', pending = null;
 const dec = new TextDecoder(), enc = new TextEncoder();
 
 function setConnected(on) {
-  ['btnInit','btnDisconnect','btnVolt','btnPids','btnStd','btnScanEcu','btnSend'].forEach(id => document.getElementById(id).disabled = !on);
+  ['btnInit','btnDisconnect','btnVolt','btnPids','btnStd','btnScanEcu','btnSend','btnXpeng'].forEach(id => document.getElementById(id).disabled = !on);
   document.getElementById('btnConnect').disabled = on;
 }
 function state(html) { document.getElementById('connState').innerHTML = html; }
@@ -251,6 +254,61 @@ document.getElementById('btnScanEcu').onclick = async () => {
   }
   await send('ATSH7DF');
   setVal('Gefundene Steuergeräte', found.join(', ') || 'keine');
+};
+// ---------- XPENG-spezifische Werte (UDS 0x22, Community-Definitionen G6) ----------
+// BMS: Anfrage 704 / Antwort 784 · VCU: Anfrage 7E0 / Antwort 7E8
+// Rückgabe: Datenbytes nach "62 DID DID", also v[0] = B4, v[1] = B5 …
+async function readDid(tx, rx, did) {
+  await send('ATSH' + tx); await send('ATCRA' + rx); await send('ATFCSH' + tx);
+  const r = await send(did, 3000);
+  if (!r) return null;
+  const clean = r.split('|').map(s => s.trim()).map(s => /^[0-9A-F]{3}/i.test(s) && s.length > 3 ? s.slice(3) : s).join('').replace(/\s/g, '').toUpperCase();
+  const key = '62' + did.slice(2).toUpperCase();
+  const i = clean.indexOf(key);
+  if (i < 0) return { raw: r, v: null };
+  const hex = clean.slice(i + key.length), v = [];
+  for (let j = 0; j + 1 < hex.length && v.length < 16; j += 2) v.push(parseInt(hex.substr(j, 2), 16));
+  return { raw: r, v };
+}
+const u16 = (v, i = 0) => v[i] * 256 + v[i + 1];
+const XP = [
+  ['704','784','221109','Ladestand (SoC)', v => (u16(v) / 10).toFixed(1) + ' %'],
+  ['704','784','22110A','Akku-Gesundheit (SoH)', v => (u16(v) / 10).toFixed(1) + ' %'],
+  ['704','784','221101','Akkuspannung', v => (u16(v) / 10).toFixed(1) + ' V'],
+  ['704','784','221103','Akkustrom', v => (u16(v) * 0.5 - 1600).toFixed(1) + ' A'],
+  ['704','784','221107','Akkutemperatur max', v => (v[0] - 40) + ' °C'],
+  ['704','784','221108','Akkutemperatur min', v => (v[0] - 40) + ' °C'],
+  ['704','784','221118','Reichweite CLTC', v => u16(v) + ' km'],
+  ['704','784','221130','Ladelimit', v => (u16(v) - 10) + ' %'],
+  ['704','784','22112D','Ladestatus BMS', v => ({0:'lädt nicht',2:'DC',3:'AC',4:'DC High Power'})[v[0]] ?? v[0]],
+  ['7E0','7E8','220104','Tempo', v => (u16(v) / 100).toFixed(1) + ' km/h'],
+  ['7E0','7E8','220101','Kilometerstand', v => (v[0] * 65536 + v[1] * 256 + v[2]) + ' km (Rohwert)'],
+  ['7E0','7E8','220102','12-V-Batterie (VCU)', v => (u16(v) / 100).toFixed(2) + ' V'],
+  ['7E0','7E8','22031A','Antriebsleistung', v => ((u16(v) - 20000) / 10).toFixed(1) + ' kW'],
+  ['7E0','7E8','220313','Reichweite (Anzeige)', v => v[0] + ' km'],
+  ['7E0','7E8','22031E','DC-Ladestatus', v => ({0:'nicht gesteckt',1:'startet',2:'lädt',3:'fertig',4:'gestoppt'})[v[0]] ?? v[0]],
+  ['7E0','7E8','220328','Kühlmitteltemperatur', v => (v[0] / 2 - 40).toFixed(1) + ' °C'],
+  ['7E0','7E8','22031E','(Test) VCU-SoC alt', v => (u16(v) / 10).toFixed(1)],
+];
+document.getElementById('btnXpeng').onclick = async () => {
+  log('— XPENG-Werte —');
+  for (const c of ['ATSP6','ATH1','ATS0','ATM0','ATAT1','ATCAF1','ATFCSD300000','ATFCSM1']) await send(c);
+  let ok = 0;
+  for (const [tx, rx, did, name, f] of XP) {
+    const res = await readDid(tx, rx, did);
+    let out;
+    if (!res) out = '<span class="bad">keine Antwort</span>';
+    else if (!res.v || !res.v.length) out = `<span class="warn">${res.raw}</span>`;
+    else { try { out = f(res.v); ok++; } catch { out = res.raw; } out += ` <small>(${res.v.map(b => b.toString(16).padStart(2,'0')).join(' ')})</small>`; }
+    setVal(`${name} · ${did}@${tx}`, out);
+  }
+  // Gleiche BMS-Abfragen testweise über das Gateway 7E0 (falls 704 gesperrt ist)
+  if (!vals['Ladestand (SoC) · 221109@704'] || /keine|warn/.test(vals['Ladestand (SoC) · 221109@704'])) {
+    const res = await readDid('7E0', '7E8', '221109');
+    setVal('Ladestand (SoC) · 221109@7E0', res?.v?.length ? (u16(res.v) / 10).toFixed(1) + ' %' : (res?.raw || 'keine Antwort'));
+  }
+  await send('ATAR'); await send('ATSH7DF');
+  log(`— fertig: ${ok} Werte gelesen —`);
 };
 document.getElementById('btnSend').onclick = async () => {
   const c = document.getElementById('cmd').value.trim().toUpperCase();
