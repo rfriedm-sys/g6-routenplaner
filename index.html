@@ -194,8 +194,15 @@
     <div id="keyStatus" class="small mt"></div>
   </section>
   <section class="card">
+    <h2>Open Charge Map: zusätzliche Ladestationen</h2>
+    <p class="small muted">Freie Datenbank mit Stationen, die TomTom teils nicht kennt (z. B. iHunt AFI Cotroceni). Kostenloser Schlüssel von openchargemap.org. Bleibt nur in diesem Browser.</p>
+    <label>Open Charge Map API Key</label>
+    <div class="row"><input id="inOcm" type="password" class="grow" autocomplete="off"><button id="btnOcmSave" class="btn primary">Speichern und testen</button><button id="btnOcmDel" class="btn">Entfernen</button></div>
+    <div id="ocmStatus" class="small mt"></div>
+  </section>
+  <section class="card">
     <h2>Ladeanbieter und Tarife</h2>
-    <p class="small muted">Preis je kWh in der Währung des Anbieters (z. B. 1,89 RON oder 0,59 €). Damit rechnet der Planer die Kosten jedes Stopps. ★ = bevorzugt, Haken = wird genutzt. Blockiergebühr je Minute ab der angegebenen Minute (0 = keine).</p>
+    <p class="small muted">Preis je kWh in der Währung des Anbieters (z. B. 1,89 RON oder 0,59 €). Damit rechnet der Planer die Kosten jedes Stopps. ★ = bevorzugt, Haken = wird genutzt. Blockiergebühr je Minute ab der angegebenen Minute (0 = keine). Guthaben: Betrag auf deinem Konto beim Anbieter – solche Anbieter werden bevorzugt.</p>
     <div style="overflow-x:auto"><table class="tbl" id="tariffTbl"></table></div>
     <p class="small muted mt">Suchbegriffe: Woran die App eine Station erkennt (Marke oder Teil des Namens, mit Komma getrennt). Beispiel: bei Eldrive „supernova“ eintragen, dann zählen alle Supernova-Lader zu Eldrive.</p>
     <label>Eigenen Anbieter hinzufügen</label>

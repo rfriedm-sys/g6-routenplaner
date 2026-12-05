@@ -5,8 +5,9 @@ import { obd } from './obd.js';
 import { Nav } from './nav.js';
 import { Stats } from './stats.js';
 
-export const VERSION = '0.1.9';
+export const VERSION = '0.2';
 const NEWS = [
+  ['0.2', ['Open Charge Map als zweite Quelle für Ladestationen (mehr Auswahl, doppelte werden zusammengeführt)', 'Guthaben je Anbieter: Anbieter mit Guthaben werden bevorzugt (z. B. iHunt)']],
   ['0.1.9', ['Updates kommen sofort an: die App fragt beim Laden immer nach der neuesten Version']],
   ['0.1.8', ['Ladesuche repariert: TomTom-Streckensuche lieferte mit Kategoriefilter keine Treffer – jetzt ohne Filter, mit Mindestleistung, in zwei Durchgängen']],
   ['0.1.7', ['Ladesuche: alle Suchwörter zusammengeführt, Leistung erst in der App gefiltert, Pausen gegen TomTom-Limits; Statuszeile zeigt Trefferzahlen; „Ladesuche testen“ unter Einstellungen']],
@@ -274,7 +275,7 @@ export async function plan(opts = {}) {
     app.locs = locs;
     const departTime = departAt ? dep.getTime() : Date.now();
     app.lastOpt = { ...ropt, startSoc: socIn, departTime };
-    Object.assign(TT.searchStats, { along: 0, near: 0, calls: 0 });
+    Object.assign(TT.searchStats, { along: 0, near: 0, calls: 0, ocm: 0 });
     const idxs = opts.only != null ? [opts.only] : app.routes.map((_, i) => i);
     for (const i of idxs) {
       status(`Ladestopps für Route ${'ABC'[i]} …`);
@@ -284,7 +285,7 @@ export async function plan(opts = {}) {
     const n = app.plans.reduce((a, p) => a + (p?.chargers?.length || 0), 0);
     const errs = [...new Set(app.plans.flatMap(p => p?.searchErrors || []))];
     if (!n && errs.length) { status('Keine Ladestationen gefunden. TomTom meldet: ' + esc(errs.slice(0, 3).join(' / ')), 'bad'); renderAll(); return; }
-    status(`Fertig: ${n} Lader entlang der Strecken gefunden${TT.hasKey() ? ` (Streckensuche ${TT.searchStats.along}, Umkreissuche ${TT.searchStats.near}, ${TT.searchStats.calls} Abfragen${errs.length ? ' · Fehler: ' + esc(errs[0]) : ''}), Belegung live von TomTom` : ' (OpenStreetMap, ohne Belegung)'}. Fahrzeiten ${TT.hasKey() ? 'inkl. aktuellem Verkehr' : 'ohne Verkehr'} · ${fmtNum(app.tempC, 0)} °C · Faktor ${fmtNum(factor, 2)}.`);
+    status(`Fertig: ${n} Lader entlang der Strecken gefunden${TT.hasKey() ? ` (Streckensuche ${TT.searchStats.along}, Umkreissuche ${TT.searchStats.near}${TT.hasOCM() ? `, Open Charge Map ${TT.searchStats.ocm || 0}` : ''}, ${TT.searchStats.calls} Abfragen${errs.length ? ' · Fehler: ' + esc(errs[0]) : ''}), Belegung live von TomTom` : ' (OpenStreetMap, ohne Belegung)'}. Fahrzeiten ${TT.hasKey() ? 'inkl. aktuellem Verkehr' : 'ohne Verkehr'} · ${fmtNum(app.tempC, 0)} °C · Faktor ${fmtNum(factor, 2)}.`);
     renderAll();
   } catch (e) {
     console.error(e); status('Fehler: ' + esc(e.message), 'bad');
@@ -432,7 +433,7 @@ function renderSchedule() {
     html += `<div class="stop" data-s="${i}"><div class="t">${s.eta ? fmtTime(s.eta) : ''}</div><div>
       <h3><span class="sw" style="background:${c.prov.color}"></span>${i + 1}. ${esc(c.name)}</h3>
       <div class="small muted">${esc(c.address)}</div>
-      <div class="small">${esc(c.prov.name)} · ${Math.round(c.maxKW)} kW · km ${fmtNum(s.offKm, 0)}${c.connectors.length ? ' · ' + c.connectors.length + ' Anschlüsse' : ''}</div>
+      <div class="small">${esc(c.prov.name)} · ${Math.round(c.maxKW)} kW · km ${fmtNum(s.offKm, 0)}${c.connectors.length ? ' · ' + c.connectors.length + ' Anschlüsse' : ''} · Quelle ${c.src === 'OCM' ? 'Open Charge Map' : c.src}${S.providers[c.prov.id]?.credit > 0 ? ' · <b class="ok">Guthaben ' + S.providers[c.prov.id].credit + ' ' + (S.providers[c.prov.id].cur || '') + '</b>' : ''}</div>
       ${s.detourMin > 1 ? `<div class="small">↪ ${fmtNum((c.detourM || 0) / 1000)} km neben der Strecke – Umweg ca. ${Math.round(s.detourMin)} min (in der Zeit enthalten)</div>` : ''}
       <div>Ankunft <b>${Math.round(s.arriveSoc)} %</b> → laden auf <select data-target="${i}">${opts.map(v => `<option ${v === s.target ? 'selected' : ''}>${v}</option>`).join('')}</select> % · ca. <b>${Math.round(s.min)} min</b></div>
       <div class="small">${fmtNum(s.kWh)} kWh ≈ ${s.costNative ? money(s.costNative, s.cur) + (s.cur !== S.currency ? ' (' + money(s.cost) + ')' : '') : '– (Tarif in den Einstellungen eintragen)'} · ${esc(c.prov.name)}-Tarif</div>
@@ -492,11 +493,12 @@ function renderObdLive() {
 const VEH = [['capacity', 'Nutzbare Akkukapazität (kWh)'], ['weight', 'Gewicht inkl. Insassen (kg)'], ['cwA', 'Luftwiderstand cw·A (m²)'], ['roll', 'Rollwiderstand'], ['eff', 'Antriebswirkungsgrad (0–1)'], ['recup', 'Rekuperation (0–1)'], ['base', 'Grundlast (kW)'], ['heat', 'Heizung je °C unter 20 °C (kW)'], ['maxKW', 'Max. Ladeleistung (kW)']];
 function renderSettings() {
   $('#inKey').value = S.tomtomKey;
+  $('#inOcm').value = S.ocmKey || '';
   $('#inObdAuto').checked = S.obd.autoConnect;
-  $('#tariffTbl').innerHTML = `<tr><th></th><th>Anbieter</th><th>nutzen</th><th>★</th><th>Preis/kWh</th><th>Währung</th><th>Blockier/min</th><th>ab Minute</th><th>Suchbegriffe</th></tr>` + allProviders().map(p => {
+  $('#tariffTbl').innerHTML = `<tr><th></th><th>Anbieter</th><th>nutzen</th><th>★</th><th>Preis/kWh</th><th>Währung</th><th>Blockier/min</th><th>ab Minute</th><th>Guthaben</th><th>Suchbegriffe</th></tr>` + allProviders().map(p => {
     const s = S.providers[p.id];
     const words = [...(p.custom ? p.match : []), ...(s.extra || [])].join(', ');
-    return `<tr data-p="${p.id}"><td><span class="cdot" style="display:inline-block;background:${p.color}"></span></td><td>${esc(p.name)}${p.custom ? ` <button class="btn" style="min-height:30px;padding:0 8px" data-delprov="${p.id}">✕</button>` : ''}</td><td><input type="checkbox" data-k="on" ${s.on ? 'checked' : ''}></td><td><input type="checkbox" data-k="fav" ${s.fav ? 'checked' : ''}></td><td><input type="number" step="0.01" min="0" data-k="price" value="${s.price || 0}"></td><td><select data-k="cur">${CURRENCIES.map(c => `<option ${c === (s.cur || 'EUR') ? 'selected' : ''}>${c}</option>`).join('')}</select></td><td><input type="number" step="0.01" min="0" data-k="block" value="${s.block || 0}"></td><td><input type="number" data-k="from" value="${s.from || 0}"></td><td>${p.id === 'other' ? '' : `<input data-k="words" placeholder="${p.custom ? '' : esc(p.match.join(', '))}" value="${esc(words)}" style="min-width:150px">`}</td></tr>`;
+    return `<tr data-p="${p.id}"><td><span class="cdot" style="display:inline-block;background:${p.color}"></span></td><td>${esc(p.name)}${p.custom ? ` <button class="btn" style="min-height:30px;padding:0 8px" data-delprov="${p.id}">✕</button>` : ''}</td><td><input type="checkbox" data-k="on" ${s.on ? 'checked' : ''}></td><td><input type="checkbox" data-k="fav" ${s.fav ? 'checked' : ''}></td><td><input type="number" step="0.01" min="0" data-k="price" value="${s.price || 0}"></td><td><select data-k="cur">${CURRENCIES.map(c => `<option ${c === (s.cur || 'EUR') ? 'selected' : ''}>${c}</option>`).join('')}</select></td><td><input type="number" step="0.01" min="0" data-k="block" value="${s.block || 0}"></td><td><input type="number" data-k="from" value="${s.from || 0}"></td><td><input type="number" step="1" min="0" data-k="credit" value="${s.credit || 0}" title="Guthaben auf dem Konto – Anbieter wird dann bevorzugt"></td><td>${p.id === 'other' ? '' : `<input data-k="words" placeholder="${p.custom ? '' : esc(p.match.join(', '))}" value="${esc(words)}" style="min-width:150px">`}</td></tr>`;
   }).join('');
   $('#tariffTbl').onclick = e => {
     const d = e.target.closest('[data-delprov]'); if (!d) return;
@@ -549,6 +551,13 @@ $('#btnKeySave').onclick = async () => {
     else $('#keyStatus').innerHTML = '<span class="bad">✗ TomTom lehnt den Schlüssel ab.</span>';
   } catch (e) { $('#keyStatus').innerHTML = `<span class="bad">✗ ${esc(e.message)}</span>`; }
 };
+$('#btnOcmSave').onclick = async () => {
+  const k = $('#inOcm').value.trim(); if (!k) return;
+  $('#ocmStatus').textContent = 'Teste …';
+  try { const r = await TT.testOCM(k); if (r.ok) { S.ocmKey = k; save(); $('#ocmStatus').innerHTML = `<span class="ok">✓ Open Charge Map antwortet (${esc(r.msg)}). Wird ab der nächsten Planung mitgenutzt.</span>`; } else $('#ocmStatus').innerHTML = `<span class="bad">✗ ${esc(r.msg)}</span>`; }
+  catch (e) { $('#ocmStatus').innerHTML = `<span class="bad">✗ ${esc(e.message)}</span>`; }
+};
+$('#btnOcmDel').onclick = () => { S.ocmKey = ''; save(); $('#inOcm').value = ''; $('#ocmStatus').textContent = 'entfernt'; };
 $('#btnKeyDel').onclick = () => { S.tomtomKey = ''; save(); $('#inKey').value = ''; refreshTiles(); keyHint(); };
 $('#btnObdConnect').onclick = () => obd.connect(true);
 $('#btnObdDisconnect').onclick = () => obd.disconnect();

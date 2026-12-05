@@ -1,7 +1,7 @@
 // Ladestopp-Planer: wählt Ladestopps entlang einer Route nach Restakku, Verbrauch,
 // Ladeleistung, Lieblingsanbietern, Umweg und Belegung.
 import { S, providerOf, tariffOf, personalFactor, toDisplay, toEUR } from './store.js';
-import { chargersAlong, chargersBySampling, searchLog, searchStats, availability, route as calcRoute, dist, consumptionAt } from './tomtom.js';
+import { chargersAlong, chargersBySampling, chargersOCM, mergeSources, searchLog, searchStats, availability, route as calcRoute, dist, consumptionAt } from './tomtom.js';
 
 export function curveKW(soc) {
   const c = S.vehicle.curve;
@@ -77,6 +77,14 @@ export async function loadChargers(rt, cum, minKW) {
       catch (e) { errs.push(e.message); }
     }
   }
+  // Open Charge Map dazunehmen (mehr Auswahl, z. B. Stationen, die TomTom nicht kennt)
+  let list0 = [...out.values()];
+  try {
+    const ocm = (await Promise.allSettled(segs.map(([a, b]) => chargersOCM(rt.points.slice(a, b + 1), { minKW, maxDetourKm: S.plan.maxDetourKm }))))
+      .flatMap(r => r.status === 'fulfilled' ? r.value : (errs.push(r.reason?.message || String(r.reason)), []));
+    list0 = mergeSources(list0, ocm);
+  } catch (e) { errs.push(e.message); }
+  out.clear(); list0.forEach(c => out.set(c.id, c));
   loadChargers.errors = [...new Set([...errs, ...searchLog.splice(0)])];
   const list = [...out.values()];
   for (const c of list) {
@@ -96,6 +104,7 @@ function score(c, ctx, reachM, posM) {
   let s = 55 * (c.offM - posM) / span;                     // weit kommen = weniger Stopps
   s += 30 * Math.min(c.maxKW, P.prefKW) / P.prefKW;          // Ladeleistung
   if (prov.fav) s += 20;                                     // Lieblingsanbieter
+  if (prov.credit > 0) s += 15;                              // Guthaben beim Anbieter → bevorzugt nutzen
   s -= (c.detourSec || 0) / 60 * 1.2;                        // Umweg
   const a = c.avail;
   if (a?.known) {

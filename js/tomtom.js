@@ -272,3 +272,58 @@ export async function diagnose() {
   });
   return lines;
 }
+
+// ---------- Open Charge Map (zweite Quelle, kostenloser Schlüssel) ----------
+function encodePolyline(pts) {
+  let out = '', pLat = 0, pLon = 0;
+  const enc = v => { v = v < 0 ? ~(v << 1) : v << 1; let s = ''; while (v >= 0x20) { s += String.fromCharCode((0x20 | (v & 0x1f)) + 63); v >>= 5; } return s + String.fromCharCode(v + 63); };
+  for (const p of pts) { const la = Math.round(p.lat * 1e5), lo = Math.round(p.lon * 1e5); out += enc(la - pLat) + enc(lo - pLon); pLat = la; pLon = lo; }
+  return out;
+}
+export const hasOCM = () => !!S.ocmKey;
+function normOCM(x) {
+  const a = x.AddressInfo || {}, cons = x.Connections || [];
+  let kw = Math.max(0, ...cons.map(c => c.PowerKW || 0));
+  const m = String(a.Title || '').match(/(\d{2,3})\s*kW/i); if (m && +m[1] > kw) kw = +m[1];
+  const op = x.OperatorInfo?.Title && !/unknown|business owner/i.test(x.OperatorInfo.Title) ? x.OperatorInfo.Title : '';
+  if (x.StatusType && x.StatusType.IsOperational === false) return null;
+  return {
+    id: 'ocm' + x.ID, name: a.Title || op || 'Ladestation', brands: [op].filter(Boolean),
+    address: [a.AddressLine1, a.Town].filter(Boolean).join(', '), lat: a.Latitude, lon: a.Longitude,
+    maxKW: kw, dc: cons.some(c => c.CurrentTypeID === 30) || kw > 43,
+    connectors: cons.map(c => ({ type: c.ConnectionType?.Title || '', kw: c.PowerKW, current: c.CurrentTypeID === 30 ? 'DC' : 'AC', n: c.Quantity || 1 })),
+    detourSec: null, detourM: null, availId: null, src: 'OCM', sampled: true, ocmUrl: 'https://openchargemap.org/site/poi/details/' + x.ID,
+  };
+}
+export async function chargersOCM(points, o = {}) {
+  if (!hasOCM()) return [];
+  const p = new URLSearchParams({ output: 'json', key: S.ocmKey, polyline: encodePolyline(thin(points, 180)), distance: String(Math.max(2, o.maxDetourKm || 5)), distanceunit: 'KM', maxresults: '500', verbose: 'false', compact: 'false' });
+  if (o.minKW) p.set('minpowerkw', String(o.minKW));
+  searchStats.calls++;
+  const j = await getJSON('https://api.openchargemap.io/v3/poi/?' + p, {}, 'Open Charge Map');
+  const r = (Array.isArray(j) ? j : []).map(normOCM).filter(c => c && c.lat != null && (!o.minKW || c.maxKW >= o.minKW || c.maxKW === 0));
+  searchStats.ocm = (searchStats.ocm || 0) + r.length;
+  return r;
+}
+export async function chargersNearOCM(c, radiusM = 25000, minKW = 50) {
+  if (!hasOCM()) return [];
+  const p = new URLSearchParams({ output: 'json', key: S.ocmKey, latitude: c.lat, longitude: c.lon, distance: String(radiusM / 1000), distanceunit: 'KM', maxresults: '200', verbose: 'false', compact: 'false' });
+  if (minKW) p.set('minpowerkw', String(minKW));
+  const j = await getJSON('https://api.openchargemap.io/v3/poi/?' + p, {}, 'Open Charge Map');
+  return (Array.isArray(j) ? j : []).map(normOCM).filter(Boolean);
+}
+// Doppelte Stationen aus zwei Quellen zusammenführen: TomTom gewinnt (hat Belegung)
+export function mergeSources(primary, extra) {
+  const out = [...primary];
+  for (const e of extra) {
+    const dup = out.find(c => dist(c, e) < 150 && (!c.maxKW || !e.maxKW || Math.abs(c.maxKW - e.maxKW) <= 60 || c.name.toLowerCase().split(' ')[0] === e.name.toLowerCase().split(' ')[0]));
+    if (dup) { if (!dup.ocmUrl) dup.ocmUrl = e.ocmUrl; if (!dup.maxKW && e.maxKW) dup.maxKW = e.maxKW; continue; }
+    out.push(e);
+  }
+  return out;
+}
+export async function testOCM(k) {
+  const r = await fetch(`https://api.openchargemap.io/v3/poi/?output=json&key=${encodeURIComponent(k)}&latitude=44.43&longitude=26.05&distance=3&distanceunit=KM&maxresults=5&verbose=false`);
+  if (!r.ok) return { ok: false, msg: 'HTTP ' + r.status };
+  const j = await r.json(); return { ok: Array.isArray(j), msg: Array.isArray(j) ? `${j.length} Stationen um Cotroceni` : 'unerwartete Antwort' };
+}

@@ -4,7 +4,7 @@ const KEY = 'g6rp.v1';
 export const PROVIDERS = [
   // id, Anzeigename, Suchmuster (Marke/Name), Farbe, Favorit, Preis je kWh, Währung, Blockiergebühr je Minute, ab Minute
   { id: 'ihunt',     name: 'iHunt',            match: ['ihunt'],                         color: '#e8711c', fav: true,  price: 0, cur: 'RON', block: 0, from: 0 },
-  { id: 'rompetrol', name: 'Rompetrol e-Charge', match: ['rompetrol', 'e-charge'],       color: '#d62a2a', fav: true,  price: 0, cur: 'RON', block: 0, from: 0 },
+  { id: 'rompetrol', name: 'Rompetrol e-Charge', match: ['rompetrol'],       color: '#d62a2a', fav: true,  price: 0, cur: 'RON', block: 0, from: 0 },
   { id: 'renovatio', name: 'Renovatio E-Charge', match: ['renovatio'],                   color: '#2a9d4b', fav: true,  price: 0, cur: 'RON', block: 0, from: 0 },
   { id: 'ppc',       name: 'PPC Blue',         match: ['ppc blue', 'ppc '],                   color: '#1f6fd6', fav: true,  price: 0, cur: 'RON', block: 0, from: 0 },
   { id: 'eldrive',   name: 'Eldrive',          match: ['eldrive', 'el drive'],           color: '#00a3e0', fav: false, price: 0, cur: 'RON', block: 0, from: 0 },
@@ -22,6 +22,7 @@ export const PROVIDERS = [
 
 export const DEFAULTS = {
   tomtomKey: '',
+  ocmKey: '',
   theme: 'dark',
   vehicle: {
     name: 'XPENG G6 AWD Performance (2025)',

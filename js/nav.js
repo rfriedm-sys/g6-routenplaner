@@ -337,6 +337,7 @@ export class Nav {
     try {
       const r = this.nearMode === 'dest' ? 20000 : 25000;
       let cs = await TT.chargersNear(c, r, 50);
+      try { cs = TT.mergeSources(cs, await TT.chargersNearOCM(c, r, 50)); } catch {}
       const { providerOf } = await import('./store.js');
       cs.forEach(x => { x.prov = providerOf(x.name, x.brands); x.d = TT.dist(c, x); });
       cs = cs.filter(x => S.providers[x.prov.id]?.on !== false).sort((a, b) => a.d - b.d).slice(0, 15);
