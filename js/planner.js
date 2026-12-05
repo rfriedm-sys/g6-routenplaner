@@ -191,7 +191,8 @@ export function planStops(rt, cum, chargers, ctx) {
     // Ladeziel: genug bis zum Ziel bzw. bis zum nächsten sinnvollen Stopp
     const remain = endE - eAt(pick.offM) + destKWh + detourKWh / 2 + 0.04 * cap;
     let target = Math.min(P.chargeTo, Math.ceil(remain / cap * 100));
-    if (remain / cap * 100 > P.chargeTo) target = P.chargeTo;
+    // Reicht auch volles Laden nicht bis zum Ziel, kommt ohnehin noch ein Stopp: dann nur im schnellen Bereich laden (bis 80 %)
+    if (remain / cap * 100 > P.chargeTo) target = Math.min(P.chargeTo, 80);
     target = Math.max(target, Math.ceil(arriveSoc + 10));
     if (fx?.target) target = fx.target;
     target = Math.min(100, target);
