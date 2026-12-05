@@ -7,6 +7,7 @@ export const PROVIDERS = [
   { id: 'rompetrol', name: 'Rompetrol e-Charge', match: ['rompetrol', 'e-charge'],       color: '#d62a2a', fav: true,  price: 0, cur: 'RON', block: 0, from: 0 },
   { id: 'renovatio', name: 'Renovatio E-Charge', match: ['renovatio'],                   color: '#2a9d4b', fav: true,  price: 0, cur: 'RON', block: 0, from: 0 },
   { id: 'ppc',       name: 'PPC Blue',         match: ['ppc blue', 'ppc '],                   color: '#1f6fd6', fav: true,  price: 0, cur: 'RON', block: 0, from: 0 },
+  { id: 'eldrive',   name: 'Eldrive',          match: ['eldrive', 'el drive'],           color: '#00a3e0', fav: false, price: 0, cur: 'RON', block: 0, from: 0 },
   { id: 'eon',       name: 'E.ON',             match: ['e.on', 'eon drive', 'e-on'],      color: '#e2001a', fav: false, price: 0, cur: 'RON', block: 0, from: 0 },
   { id: 'mol',       name: 'MOL Plugee',       match: ['mol plugee', 'plugee', 'mol '],  color: '#00843d', fav: false, price: 0, cur: 'RON', block: 0, from: 0 },
   { id: 'ionity',    name: 'IONITY',           match: ['ionity'],                        color: '#5b2d90', fav: false, price: 0, cur: 'EUR', block: 0, from: 0 },

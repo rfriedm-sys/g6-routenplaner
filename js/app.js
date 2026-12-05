@@ -5,8 +5,9 @@ import { obd } from './obd.js';
 import { Nav } from './nav.js';
 import { Stats } from './stats.js';
 
-export const VERSION = '0.1.3';
+export const VERSION = '0.1.4';
 const NEWS = [
+  ['0.1.4', ['Neuer Ladeanbieter: Eldrive (z. B. Supernova Pitești)']],
   ['0.1.3', ['Adressbuch: Zuhause und Arbeit als Schnellknöpfe, Favoriten als Start, Zwischenziel oder Ziel, umbenennen, sortieren, löschen; letzte Ziele verwalten']],
   ['0.1.2', ['Währungen: Tarife je Anbieter in EUR oder RON, Anzeigewährung wählbar, Wechselkurs automatisch (EZB)']],
   ['0.1.1', ['Ohne TomTom-Schlüssel: Ladestationen aus OpenStreetMap entlang der ganzen Strecke statt nur der ersten 400 im Umkreis']],
