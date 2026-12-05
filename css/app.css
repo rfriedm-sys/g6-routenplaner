@@ -135,3 +135,4 @@ input[type=checkbox]{width:24px;height:24px;min-height:0;accent-color:var(--acc)
   .tabs button{padding:8px 9px;font-size:14px}
   .brand small{display:none}
 }
+.tbl select{min-width:92px;min-height:40px;padding:6px 8px}

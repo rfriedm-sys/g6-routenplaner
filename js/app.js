@@ -1,12 +1,13 @@
-import { S, save, PROVIDERS, providerOf, tariffOf, personalFactor, DEFAULTS } from './store.js';
+import { S, save, PROVIDERS, providerOf, tariffOf, personalFactor, DEFAULTS, CURRENCIES, money, refreshFx } from './store.js';
 import * as TT from './tomtom.js';
 import { planFull, socProfile, chargeMinutes, stopCost } from './planner.js';
 import { obd } from './obd.js';
 import { Nav } from './nav.js';
 import { Stats } from './stats.js';
 
-export const VERSION = '0.1.1';
+export const VERSION = '0.1.2';
 const NEWS = [
+  ['0.1.2', ['Währungen: Tarife je Anbieter in EUR oder RON, Anzeigewährung wählbar, Wechselkurs automatisch (EZB)']],
   ['0.1.1', ['Ohne TomTom-Schlüssel: Ladestationen aus OpenStreetMap entlang der ganzen Strecke statt nur der ersten 400 im Umkreis']],
   ['0.1', ['Erste Version für den XPENG G6: Planen mit Ladestopps, TomTom-Verkehr und -Belegung, OBD direkt im Auto-Browser (iCar Pro 2S), Navigation mit Neuplanung, Verbrauchsstatistik mit persönlichem Faktor']],
 ];
@@ -247,7 +248,7 @@ function renderCards() {
         <span>Verbrauch</span><span>${fmtNum(p.kWh)} kWh · ${fmtNum(p.kWh / p.km * 100)}/100</span>
         <span>Verkehr</span><span>${p.delaySec > 60 ? '+' + fmtDur(p.delaySec) + ' Stau' : 'frei'}</span>
         <span>Ladestopps</span><span>${p.stops.length} · ${fmtDur(p.chargeMin * 60)}</span>
-        <span>Ladekosten</span><span>${p.cost ? eur(p.cost) : '–'}</span>
+        <span>Ladekosten</span><span>${p.cost ? money(p.cost) : '–'}</span>
         <span>Ankunft</span><span>${fmtTime(p.arrival)} · ${Math.round(p.arriveSoc)} %</span>
       </div>
       ${p.feasible ? '' : '<div class="warnbox">Nicht durchplanbar – siehe Hinweise</div>'}
@@ -367,7 +368,7 @@ function renderSchedule() {
       <div class="small">${esc(c.prov.name)} · ${Math.round(c.maxKW)} kW · km ${fmtNum(s.offKm, 0)}${c.connectors.length ? ' · ' + c.connectors.length + ' Anschlüsse' : ''}</div>
       ${s.detourMin > 1 ? `<div class="small">↪ ${fmtNum((c.detourM || 0) / 1000)} km neben der Strecke – Umweg ca. ${Math.round(s.detourMin)} min (in der Zeit enthalten)</div>` : ''}
       <div>Ankunft <b>${Math.round(s.arriveSoc)} %</b> → laden auf <select data-target="${i}">${opts.map(v => `<option ${v === s.target ? 'selected' : ''}>${v}</option>`).join('')}</select> % · ca. <b>${Math.round(s.min)} min</b></div>
-      <div class="small">${fmtNum(s.kWh)} kWh ≈ ${s.cost ? eur(s.cost) : '– (Tarif in den Einstellungen eintragen)'} · ${esc(c.prov.name)}-Tarif</div>
+      <div class="small">${fmtNum(s.kWh)} kWh ≈ ${s.costNative ? money(s.costNative, s.cur) + (s.cur !== S.currency ? ' (' + money(s.cost) + ')' : '') : '– (Tarif in den Einstellungen eintragen)'} · ${esc(c.prov.name)}-Tarif</div>
       ${s.eta ? preheatHint(s) : ''}
       <div class="avail" id="av${i}">${slotsHTML(c.avail)}</div>
       ${s.eta && Date.now() < s.eta - 10 * 60000 ? `<div class="small muted">Momentaufnahme – bis zur Ankunft um ${fmtTime(s.eta)} kann sich das ändern.</div>` : ''}
@@ -425,16 +426,20 @@ const VEH = [['capacity', 'Nutzbare Akkukapazität (kWh)'], ['weight', 'Gewicht 
 function renderSettings() {
   $('#inKey').value = S.tomtomKey;
   $('#inObdAuto').checked = S.obd.autoConnect;
-  $('#tariffTbl').innerHTML = `<tr><th></th><th>Anbieter</th><th>nutzen</th><th>★</th><th>ct/kWh</th><th>Blockier ct/min</th><th>ab Minute</th></tr>` + PROVIDERS.map(p => {
+  $('#tariffTbl').innerHTML = `<tr><th></th><th>Anbieter</th><th>nutzen</th><th>★</th><th>Preis/kWh</th><th>Währung</th><th>Blockier/min</th><th>ab Minute</th></tr>` + PROVIDERS.map(p => {
     const s = S.providers[p.id];
-    return `<tr data-p="${p.id}"><td><span class="cdot" style="display:inline-block;background:${p.color}"></span></td><td>${esc(p.name)}</td><td><input type="checkbox" data-k="on" ${s.on ? 'checked' : ''}></td><td><input type="checkbox" data-k="fav" ${s.fav ? 'checked' : ''}></td><td><input type="number" step="0.1" data-k="ct" value="${s.ct}"></td><td><input type="number" step="0.1" data-k="block" value="${s.block}"></td><td><input type="number" data-k="from" value="${s.from}"></td></tr>`;
+    return `<tr data-p="${p.id}"><td><span class="cdot" style="display:inline-block;background:${p.color}"></span></td><td>${esc(p.name)}</td><td><input type="checkbox" data-k="on" ${s.on ? 'checked' : ''}></td><td><input type="checkbox" data-k="fav" ${s.fav ? 'checked' : ''}></td><td><input type="number" step="0.01" min="0" data-k="price" value="${s.price || 0}"></td><td><select data-k="cur">${CURRENCIES.map(c => `<option ${c === (s.cur || 'EUR') ? 'selected' : ''}>${c}</option>`).join('')}</select></td><td><input type="number" step="0.01" min="0" data-k="block" value="${s.block || 0}"></td><td><input type="number" data-k="from" value="${s.from || 0}"></td></tr>`;
   }).join('');
   $('#tariffTbl').onchange = e => {
     const tr = e.target.closest('tr'), k = e.target.dataset.k; if (!tr || !k) return;
-    S.providers[tr.dataset.p][k] = e.target.type === 'checkbox' ? e.target.checked : +e.target.value; save(); renderProvChips();
+    S.providers[tr.dataset.p][k] = e.target.type === 'checkbox' ? e.target.checked : k === 'cur' ? e.target.value : +e.target.value; save(); renderProvChips();
   };
   $('#inLoss').value = S.lossPct; $('#inLoss').onchange = e => { S.lossPct = +e.target.value; save(); };
-  $('#inHome').value = S.homeCt; $('#inHome').onchange = e => { S.homeCt = +e.target.value; save(); };
+  $('#inHome').value = S.homePrice; $('#inHome').onchange = e => { S.homePrice = +e.target.value; save(); };
+  $('#selHomeCur').value = S.homeCur; $('#selHomeCur').onchange = e => { S.homeCur = e.target.value; save(); };
+  $('#selCur').value = S.currency; $('#selCur').onchange = e => { S.currency = e.target.value; save(); toast('Anzeigewährung: ' + S.currency + ' – Route neu berechnen, damit die Kosten umgerechnet werden'); };
+  $('#inFx').value = S.fx.RON; $('#inFx').onchange = e => { S.fx = { RON: +e.target.value, t: Date.now(), manual: true }; save(); };
+  $('#fxInfo').textContent = S.fx.date ? `EZB-Kurs vom ${new Date(S.fx.date).toLocaleDateString('de-DE')}, wird automatisch aktualisiert` : S.fx.manual ? 'von Hand eingetragen' : 'Standardwert';
   $('#vehTitle').textContent = 'Fahrzeug: ' + S.vehicle.name;
   $('#vehForm').innerHTML = VEH.map(([k, l]) => `<div><label>${l}</label><input type="number" step="any" data-v="${k}" value="${S.vehicle[k]}"></div>`).join('');
   $('#vehForm').onchange = e => { const k = e.target.dataset.v; if (k) { S.vehicle[k] = +e.target.value; save(); } };
@@ -490,7 +495,7 @@ function keyHint() { $('#keyHint').classList.toggle('hidden', TT.hasKey()); }
 export const nav = new Nav(app);
 export const stats = new Stats();
 $('#ver').textContent = 'v' + VERSION;
-renderProvChips(); fillLists(); keyHint(); updateCarInfo();
+renderProvChips(); fillLists(); keyHint(); updateCarInfo(); refreshFx();
 gpsOnce().then(drawMarkers);
 if (S.obd.autoConnect && obd.supported) obd.connect(false);
 // Bildschirm wach halten, solange die App offen ist

@@ -1,6 +1,6 @@
 // Ladestopp-Planer: wählt Ladestopps entlang einer Route nach Restakku, Verbrauch,
 // Ladeleistung, Lieblingsanbietern, Umweg und Belegung.
-import { S, providerOf, tariffOf, personalFactor } from './store.js';
+import { S, providerOf, tariffOf, personalFactor, toDisplay, toEUR } from './store.js';
 import { chargersAlong, availability, route as calcRoute, dist, consumptionAt } from './tomtom.js';
 
 export function curveKW(soc) {
@@ -22,12 +22,13 @@ export function chargeMinutes(from, to, stationKW, tempC = 20) {
   }
   return to > from ? h * 60 + 3 : 0;
 }
+// Kosten eines Stopps: nativ in der Währung des Anbieters und umgerechnet in die Anzeigewährung
 export function stopCost(pid, kWh, minutes) {
   const t = tariffOf(pid);
   const grid = kWh * (1 + (S.lossPct || 0) / 100);
-  let c = grid * (t.ct || 0) / 100;
-  if (t.block && minutes > (t.from || 0)) c += (minutes - (t.from || 0)) * t.block / 100;
-  return c;
+  let c = grid * (t.price || 0);
+  if (t.block && minutes > (t.from || 0)) c += (minutes - (t.from || 0)) * t.block;
+  return { native: c, cur: t.cur || 'EUR', disp: toDisplay(c, t.cur || 'EUR') };
 }
 
 function cumulative(rt, tempC, factor) {
@@ -90,7 +91,7 @@ function score(c, ctx, reachM, posM) {
     if (a.oos >= a.total) s -= 100;
   }
   const t = tariffOf(c.prov.id);
-  if (t.ct) s -= Math.max(0, t.ct - 35) * 0.3;               // teure Anbieter etwas abwerten
+  if (t.price) s -= Math.max(0, toEUR(t.price, t.cur) - 0.35) * 30; // teure Anbieter etwas abwerten
   return s;
 }
 
@@ -159,7 +160,8 @@ export function planStops(rt, cum, chargers, ctx) {
     const tempC = ctx.tempC ?? 15;
     const min = chargeMinutes(arriveSoc, target, pick.maxKW, tempC);
     const addKWh = (target - arriveSoc) / 100 * cap;
-    stops.push({ c: pick, offKm: pick.offM / 1000, arriveSoc, target, min, kWh: addKWh, cost: stopCost(pick.prov.id, addKWh, min), detourMin: (pick.detourSec || 0) / 60, alts: alts.filter(a => a.id !== pick.id) });
+    const sc = stopCost(pick.prov.id, addKWh, min);
+    stops.push({ c: pick, offKm: pick.offM / 1000, arriveSoc, target, min, kWh: addKWh, cost: sc.disp, costNative: sc.native, cur: sc.cur, detourMin: (pick.detourSec || 0) / 60, alts: alts.filter(a => a.id !== pick.id) });
     posM = pick.offM; posE = eAt(pick.offM); kWh = target / 100 * cap - detourKWh / 2; n++;
   }
   const arriveSoc = (kWh - (endE - posE)) / cap * 100;

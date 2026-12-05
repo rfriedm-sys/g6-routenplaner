@@ -2,20 +2,20 @@
 const KEY = 'g6rp.v1';
 
 export const PROVIDERS = [
-  // id, Anzeigename, Suchmuster (Marke/Name), Farbe, Favorit, ct/kWh, Blockier ct/min, ab Minute
-  { id: 'ihunt',     name: 'iHunt',            match: ['ihunt'],                         color: '#e8711c', fav: true,  ct: 0,  block: 0, from: 0 },
-  { id: 'rompetrol', name: 'Rompetrol e-Charge', match: ['rompetrol', 'e-charge'],       color: '#d62a2a', fav: true,  ct: 0,  block: 0, from: 0 },
-  { id: 'renovatio', name: 'Renovatio E-Charge', match: ['renovatio'],                   color: '#2a9d4b', fav: true,  ct: 0,  block: 0, from: 0 },
-  { id: 'ppc',       name: 'PPC Blue',         match: ['ppc blue', 'ppc '],                   color: '#1f6fd6', fav: true,  ct: 0,  block: 0, from: 0 },
-  { id: 'eon',       name: 'E.ON',             match: ['e.on', 'eon drive', 'e-on'],      color: '#e2001a', fav: false, ct: 0,  block: 0, from: 0 },
-  { id: 'mol',       name: 'MOL Plugee',       match: ['mol plugee', 'plugee', 'mol '],  color: '#00843d', fav: false, ct: 0,  block: 0, from: 0 },
-  { id: 'ionity',    name: 'IONITY',           match: ['ionity'],                        color: '#5b2d90', fav: false, ct: 0,  block: 0, from: 0 },
-  { id: 'tesla',     name: 'Tesla Supercharger', match: ['tesla'],                       color: '#cc0000', fav: false, ct: 0,  block: 0, from: 0 },
-  { id: 'enbw',      name: 'EnBW',             match: ['enbw'],                          color: '#1f5fb8', fav: false, ct: 0,  block: 0, from: 0 },
-  { id: 'electra',   name: 'Electra',          match: ['electra'],                       color: '#7a3fd1', fav: false, ct: 0,  block: 0, from: 0 },
-  { id: 'kaufland',  name: 'Kaufland',         match: ['kaufland'],                      color: '#e10915', fav: false, ct: 0,  block: 0, from: 0 },
-  { id: 'lidl',      name: 'Lidl',             match: ['lidl'],                          color: '#0050aa', fav: false, ct: 0,  block: 0, from: 0 },
-  { id: 'other',     name: 'Andere',           match: [],                                color: '#8a9099', fav: false, ct: 69, block: 0, from: 0 },
+  // id, Anzeigename, Suchmuster (Marke/Name), Farbe, Favorit, Preis je kWh, Währung, Blockiergebühr je Minute, ab Minute
+  { id: 'ihunt',     name: 'iHunt',            match: ['ihunt'],                         color: '#e8711c', fav: true,  price: 0, cur: 'RON', block: 0, from: 0 },
+  { id: 'rompetrol', name: 'Rompetrol e-Charge', match: ['rompetrol', 'e-charge'],       color: '#d62a2a', fav: true,  price: 0, cur: 'RON', block: 0, from: 0 },
+  { id: 'renovatio', name: 'Renovatio E-Charge', match: ['renovatio'],                   color: '#2a9d4b', fav: true,  price: 0, cur: 'RON', block: 0, from: 0 },
+  { id: 'ppc',       name: 'PPC Blue',         match: ['ppc blue', 'ppc '],                   color: '#1f6fd6', fav: true,  price: 0, cur: 'RON', block: 0, from: 0 },
+  { id: 'eon',       name: 'E.ON',             match: ['e.on', 'eon drive', 'e-on'],      color: '#e2001a', fav: false, price: 0, cur: 'RON', block: 0, from: 0 },
+  { id: 'mol',       name: 'MOL Plugee',       match: ['mol plugee', 'plugee', 'mol '],  color: '#00843d', fav: false, price: 0, cur: 'RON', block: 0, from: 0 },
+  { id: 'ionity',    name: 'IONITY',           match: ['ionity'],                        color: '#5b2d90', fav: false, price: 0, cur: 'EUR', block: 0, from: 0 },
+  { id: 'tesla',     name: 'Tesla Supercharger', match: ['tesla'],                       color: '#cc0000', fav: false, price: 0, cur: 'EUR', block: 0, from: 0 },
+  { id: 'enbw',      name: 'EnBW',             match: ['enbw'],                          color: '#1f5fb8', fav: false, price: 0, cur: 'EUR', block: 0, from: 0 },
+  { id: 'electra',   name: 'Electra',          match: ['electra'],                       color: '#7a3fd1', fav: false, price: 0, cur: 'EUR', block: 0, from: 0 },
+  { id: 'kaufland',  name: 'Kaufland',         match: ['kaufland'],                      color: '#e10915', fav: false, price: 0, cur: 'EUR', block: 0, from: 0 },
+  { id: 'lidl',      name: 'Lidl',             match: ['lidl'],                          color: '#0050aa', fav: false, price: 0, cur: 'EUR', block: 0, from: 0 },
+  { id: 'other',     name: 'Andere',           match: [],                                color: '#8a9099', fav: false, price: 0.69, cur: 'EUR', block: 0, from: 0 },
 ];
 
 export const DEFAULTS = {
@@ -40,8 +40,10 @@ export const DEFAULTS = {
     destSoc: 10, reserve: 10, maxSpeed: 130, routeType: 'fastest', avoidTolls: false,
     minKW: 150, prefKW: 250, maxDetourKm: 10, minFree: 1, chargeTo: 80, onlyFavs: false,
   },
-  providers: Object.fromEntries(PROVIDERS.map(p => [p.id, { on: true, fav: p.fav, ct: p.ct, block: p.block, from: p.from }])),
-  homeCt: 30, lossPct: 6,
+  providers: Object.fromEntries(PROVIDERS.map(p => [p.id, { on: true, fav: p.fav, price: p.price, cur: p.cur, block: p.block, from: p.from }])),
+  homePrice: 0.30, homeCur: 'EUR', lossPct: 6,
+  currency: 'EUR',            // Anzeigewährung
+  fx: { RON: 4.97, t: 0 },     // 1 EUR = x RON
   favorites: [],   // {name, lat, lon}
   recent: [],
   trips: [],       // {start,end,km,kWh,avgSpeed,temp,modelKWh,note}
@@ -63,6 +65,28 @@ function merge(def, val) {
 let state;
 try { state = merge(DEFAULTS, JSON.parse(localStorage.getItem(KEY) || '{}')); }
 catch { state = structuredClone(DEFAULTS); }
+
+// Umstellung von ct/kWh (v0.1) auf Preis + Währung
+for (const [id, t] of Object.entries(state.providers)) {
+  if (t.ct != null) { if (t.ct && !t.price) { t.price = t.ct / 100; t.cur = 'EUR'; t.block = (t.block || 0) / 100; } delete t.ct; }
+}
+if (state.homeCt != null) { state.homePrice = state.homeCt / 100; delete state.homeCt; }
+
+export const CURRENCIES = ['EUR', 'RON'];
+export function toEUR(x, cur) { return cur === 'RON' ? x / (state.fx.RON || 4.97) : x; }
+export function toDisplay(x, cur) { const e = toEUR(x, cur); return state.currency === 'RON' ? e * (state.fx.RON || 4.97) : e; }
+export function money(x, cur = state.currency) {
+  return (x ?? 0).toLocaleString('de-DE', { style: 'currency', currency: cur, minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+// Wechselkurs EZB (frankfurter.app), höchstens zweimal am Tag
+export async function refreshFx() {
+  if (Date.now() - (state.fx.t || 0) < 12 * 3600000) return;
+  try {
+    const r = await fetch('https://api.frankfurter.app/latest?from=EUR&to=RON');
+    const j = await r.json();
+    if (j.rates?.RON) { state.fx = { RON: j.rates.RON, t: Date.now(), date: j.date }; save(); }
+  } catch {}
+}
 
 const listeners = new Set();
 export const S = state;

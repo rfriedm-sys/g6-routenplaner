@@ -1,5 +1,5 @@
 // Netz zuerst, sonst Cache – damit die App auch bei Funkloch startet
-const C = 'g6rp-v0.1.1';
+const C = 'g6rp-v0.1.2';
 const SHELL = ['./', 'index.html', 'css/app.css', 'js/app.js', 'js/util.js', 'js/store.js', 'js/obd.js', 'js/tomtom.js', 'js/planner.js', 'js/nav.js', 'js/stats.js', 'vendor/leaflet/leaflet.js', 'vendor/leaflet/leaflet.css'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(C).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== C).map(x => caches.delete(x)))).then(() => self.clients.claim())); });

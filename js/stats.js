@@ -1,8 +1,8 @@
 // Mein Verbrauch: Fahrten und Ladevorgänge automatisch aus dem OBD erfassen
-import { S, save, personalFactor, tariffOf, providerOf } from './store.js';
+import { S, save, personalFactor, tariffOf, providerOf, toDisplay, money } from './store.js';
 import { obd } from './obd.js';
 import { consumptionAt, temperatureAt, chargersNear, dist } from './tomtom.js';
-import { $, $$, esc, fmtNum, fmtTime, eur, toast } from './util.js';
+import { $, $$, esc, fmtNum, fmtTime, toast } from './util.js';
 
 export class Stats {
   constructor() {
@@ -68,10 +68,10 @@ export class Stats {
       } catch {}
     }
     const min = (Date.now() - c.start) / 60000;
-    const t = c.maxKW < 22 && prov.id === 'other' ? { ct: S.homeCt, block: 0, from: 0 } : tariffOf(prov.id);
+    const t = c.maxKW < 22 && prov.id === 'other' ? { price: S.homePrice, cur: S.homeCur, block: 0, from: 0 } : tariffOf(prov.id);
     const grid = kWh * (1 + (S.lossPct || 0) / 100);
-    const cost = grid * (t.ct || 0) / 100 + (t.block && min > t.from ? (min - t.from) * t.block / 100 : 0);
-    S.charges.push({ start: c.start, end: Date.now(), socFrom: c.socFrom, socTo: d.soc, kWh: +kWh.toFixed(2), maxKW: Math.round(c.maxKW), provider: prov.id, name, lat: c.pos?.lat, lon: c.pos?.lon, cost: +cost.toFixed(2) });
+    const cost = grid * (t.price || 0) + (t.block && min > t.from ? (min - t.from) * t.block : 0);
+    S.charges.push({ start: c.start, end: Date.now(), socFrom: c.socFrom, socTo: d.soc, kWh: +kWh.toFixed(2), maxKW: Math.round(c.maxKW), provider: prov.id, name, lat: c.pos?.lat, lon: c.pos?.lon, cost: +cost.toFixed(2), cur: t.cur || 'EUR' });
     save(); toast(`Ladevorgang erfasst: ${fmtNum(kWh)} kWh${name ? ' · ' + name : ''}`);
   }
   addManual() {
@@ -97,19 +97,19 @@ export class Stats {
     const [a, b, label] = this.bounds();
     const trips = S.trips.filter(x => x.start >= a && x.start < b), ch = S.charges.filter(x => x.start >= a && x.start < b);
     const km = trips.reduce((s, x) => s + x.km, 0), kWh = trips.reduce((s, x) => s + x.kWh, 0);
-    const chKWh = ch.reduce((s, x) => s + x.kWh, 0), cost = ch.reduce((s, x) => s + (x.cost || 0), 0);
-    const avgCt = chKWh ? cost / chKWh : (tariffOf('other').ct || 0) / 100;
+    const chKWh = ch.reduce((s, x) => s + x.kWh, 0), cost = ch.reduce((s, x) => s + toDisplay(x.cost || 0, x.cur || 'EUR'), 0);
+    const avgCt = chKWh ? cost / chKWh : toDisplay(tariffOf('other').price || 0, tariffOf('other').cur || 'EUR');
     $('#statLabel').textContent = label;
     const tile = (l, v, sub) => `<div class="stat"><div class="lbl">${l}</div><div class="v">${v}</div><div class="small muted">${sub}</div></div>`;
     $('#statTiles').innerHTML = tile('Strecke', fmtNum(km, 0) + ' km', trips.length + ' Fahrten') + tile('Verbraucht', fmtNum(kWh) + ' kWh', 'aus dem Akku') +
       tile('Ø Verbrauch', km ? fmtNum(kWh / km * 100) : '–', 'kWh/100 km') + tile('Geladen', fmtNum(chKWh) + ' kWh', ch.length + ' Ladevorgänge') +
-      tile('Ladekosten', eur(cost), ch.length ? 'erfasst' : 'keine erfasst') + tile('Fahrstrom', eur(kWh * avgCt), 'zum Ø-Ladepreis') +
+      tile('Ladekosten', money(cost), ch.length ? 'erfasst' : 'keine erfasst') + tile('Fahrstrom', money(kWh * avgCt), 'zum Ø-Ladepreis') +
       tile('Ø Tempo', trips.length ? Math.round(trips.reduce((s, x) => s + x.avgSpeed * x.km, 0) / (km || 1)) + ' km/h' : '–', 'gewichtet') +
       tile('Ø Temperatur', trips.filter(x => x.temp != null).length ? fmtNum(trips.filter(x => x.temp != null).reduce((s, x) => s + x.temp, 0) / trips.filter(x => x.temp != null).length, 0) + ' °C' : '–', 'außen');
     const f = personalFactor(), n = S.trips.filter(x => x.modelKWh > 0.5).length;
     $('#factorBox').innerHTML = n ? `<div style="font-size:40px;font-weight:800">${fmtNum(f, 2)}</div><div class="small">aus ${n} Fahrten · du brauchst ${f >= 1 ? fmtNum((f - 1) * 100, 0) + ' % mehr' : fmtNum((1 - f) * 100, 0) + ' % weniger'} als das Modell</div>` : '<div>— Noch keine Fahrten. Das Modell rechnet mit Faktor 1,00.</div>';
     $('#tripList').innerHTML = S.trips.slice().reverse().slice(0, 60).map((x, i) => `<div class="item"><span class="cdot" style="background:${x.auto ? '#5fc4b8' : '#8a9099'}"></span><div><b>${new Date(x.start).toLocaleDateString('de-DE')} ${x.auto ? fmtTime(x.start) + '–' + fmtTime(x.end) : ''}</b> · ${fmtNum(x.km)} km · ${fmtNum(x.kWh)} kWh · <b>${fmtNum(x.kWh / x.km * 100)} kWh/100</b><div class="small muted">Ø ${x.avgSpeed} km/h${x.temp != null ? ' · ' + Math.round(x.temp) + ' °C' : ''}${x.socFrom != null ? ` · ${Math.round(x.socFrom)} → ${Math.round(x.socTo)} %` : ''} · Modell ${fmtNum(x.modelKWh)} kWh${x.note ? ' · ' + esc(x.note) : ''}</div></div><button class="btn" data-del="${S.trips.length - 1 - i}">✕</button></div>`).join('') || '<div class="small muted">Noch keine Fahrten.</div>';
     $('#tripList').querySelectorAll('[data-del]').forEach(b => b.onclick = () => { if (confirm('Fahrt löschen?')) { S.trips.splice(+b.dataset.del, 1); save(); this.render(); } });
-    $('#chargeList').innerHTML = S.charges.slice().reverse().slice(0, 60).map(x => `<div class="item"><span class="cdot" style="background:${providerOf(x.name).color}"></span><div><b>${new Date(x.start).toLocaleDateString('de-DE')} ${fmtTime(x.start)}</b> · ${fmtNum(x.kWh)} kWh · ${eur(x.cost)}<div class="small muted">${esc(x.name || x.provider)} · ${x.socFrom != null ? Math.round(x.socFrom) + ' → ' + Math.round(x.socTo) + ' %' : ''} · max ${x.maxKW} kW · ${Math.round((x.end - x.start) / 60000)} min</div></div><span></span></div>`).join('') || '<div class="small muted">Noch keine Ladevorgänge erfasst. Sie werden automatisch erkannt, solange die App offen und der Adapter verbunden ist.</div>';
+    $('#chargeList').innerHTML = S.charges.slice().reverse().slice(0, 60).map(x => `<div class="item"><span class="cdot" style="background:${providerOf(x.name).color}"></span><div><b>${new Date(x.start).toLocaleDateString('de-DE')} ${fmtTime(x.start)}</b> · ${fmtNum(x.kWh)} kWh · ${money(x.cost, x.cur || 'EUR')}<div class="small muted">${esc(x.name || x.provider)} · ${x.socFrom != null ? Math.round(x.socFrom) + ' → ' + Math.round(x.socTo) + ' %' : ''} · max ${x.maxKW} kW · ${Math.round((x.end - x.start) / 60000)} min</div></div><span></span></div>`).join('') || '<div class="small muted">Noch keine Ladevorgänge erfasst. Sie werden automatisch erkannt, solange die App offen und der Adapter verbunden ist.</div>';
   }
 }
