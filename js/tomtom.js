@@ -117,22 +117,50 @@ async function routeOSRM(locations, o) {
 }
 
 // ---------- Ladestationen entlang der Strecke ----------
+export const searchLog = [];   // letzte Fehler/Ergebnisse der Ladesuche (für die Anzeige)
 export async function chargersAlong(points, o = {}) {
   if (!hasKey()) return chargersOverpass(points, o);
-  const p = new URLSearchParams({
-    key: S.tomtomKey, maxDetourTime: String(Math.min(3600, Math.round((o.maxDetourKm || 10) * 75))),
-    limit: '20', categorySet: '7309', spreadingMode: 'plan', sortBy: 'detourTime', language: 'de-DE',
-  });
-  if (o.minKW) p.set('minPowerKW', String(o.minKW));
-  const body = JSON.stringify({ route: { points: thin(points, 400).map(q => ({ lat: +q.lat.toFixed(5), lon: +q.lon.toFixed(5) })) } });
-  const j = await getJSON(`${TT}/search/2/searchAlongRoute/${encodeURIComponent('charging station')}.json?${p}`,
-    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body }, 'TomTom Ladesuche');
-  return (j.results || []).map(r => normPOI(r)).filter(Boolean);
+  const body = JSON.stringify({ route: { points: thin(points, 300).map(q => ({ lat: +q.lat.toFixed(5), lon: +q.lon.toFixed(5) })) } });
+  const detour = String(Math.min(3600, Math.max(300, Math.round((o.maxDetourKm || 10) * 90))));
+  // Mehrere Varianten, falls TomTom eine davon ablehnt oder nichts findet
+  const variants = [
+    { q: 'electric vehicle station', p: { categorySet: '7309' } },
+    { q: 'charging station', p: { categorySet: '7309' } },
+    { q: 'EV', p: {} },
+  ];
+  let lastErr = null;
+  for (const v of variants) {
+    const p = new URLSearchParams({ key: S.tomtomKey, maxDetourTime: detour, limit: '20', spreadingMode: 'plan', ...v.p });
+    if (o.minKW) p.set('minPowerKW', String(o.minKW));
+    try {
+      const j = await getJSON(`${TT}/search/2/searchAlongRoute/${encodeURIComponent(v.q)}.json?${p}`,
+        { method: 'POST', headers: { 'Content-Type': 'application/json' }, body }, 'TomTom Ladesuche');
+      const res = (j.results || []).map(normPOI).filter(c => c && (c.dc || c.maxKW >= 40 || !c.connectors.length));
+      if (res.length) return res;
+    } catch (e) { lastErr = e; searchLog.push(e.message); }
+  }
+  if (lastErr) throw lastErr;
+  return [];
+}
+// Ersatz: Umkreissuche an Punkten entlang der Strecke (falls die Streckensuche nichts liefert)
+export async function chargersBySampling(points, o = {}) {
+  const radius = Math.max(4000, (o.maxDetourKm || 10) * 1000 + 2000), step = radius * 1.6;
+  const samples = [points[0]]; let acc = 0;
+  for (let i = 1; i < points.length; i++) { acc += dist(points[i - 1], points[i]); if (acc >= step) { samples.push(points[i]); acc = 0; } }
+  samples.push(points[points.length - 1]);
+  const out = new Map();
+  for (let k = 0; k < samples.length; k += 4) {
+    const batch = samples.slice(k, k + 4);
+    const r = await Promise.allSettled(batch.map(c => chargersNear(c, radius, o.minKW || 50)));
+    r.forEach(x => { if (x.status === 'fulfilled') x.value.forEach(c => { c.sampled = true; out.set(c.id, c); }); else searchLog.push(x.reason?.message || String(x.reason)); });
+  }
+  return [...out.values()];
 }
 export async function chargersNear(c, radiusM = 25000, minKW = 50) {
   if (!hasKey()) return chargersOverpass([c], { radius: radiusM, minKW });
-  const p = new URLSearchParams({ key: S.tomtomKey, lat: c.lat, lon: c.lon, radius: String(radiusM), categorySet: '7309', limit: '30', language: 'de-DE', minPowerKW: String(minKW) });
-  const j = await getJSON(`${TT}/search/2/nearbySearch/.json?${p}`, {}, 'TomTom Ladesuche');
+  const p = new URLSearchParams({ key: S.tomtomKey, lat: c.lat, lon: c.lon, radius: String(radiusM), categorySet: '7309', limit: '100' });
+  if (minKW) p.set('minPowerKW', String(minKW));
+  const j = await getJSON(`${TT}/search/2/nearbySearch/.json?${p}`, {}, 'TomTom Umkreissuche');
   return (j.results || []).map(r => normPOI(r)).filter(Boolean);
 }
 function normPOI(r) {

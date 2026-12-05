@@ -5,8 +5,9 @@ import { obd } from './obd.js';
 import { Nav } from './nav.js';
 import { Stats } from './stats.js';
 
-export const VERSION = '0.1.5';
+export const VERSION = '0.1.6';
 const NEWS = [
+  ['0.1.6', ['Ladesuche robuster: mehrere Suchvarianten bei TomTom, sonst Umkreissuche entlang der Strecke; Fehler von TomTom werden angezeigt']],
   ['0.1.5', ['Neuer Ladeanbieter OMV / Petrom', 'Eigene Ladeanbieter anlegen, und Suchbegriffe je Anbieter, um Stationen zuzuordnen (z. B. „supernova“ → Eldrive)']],
   ['0.1.4', ['Neuer Ladeanbieter: Eldrive (z. B. Supernova Pitești)']],
   ['0.1.3', ['Adressbuch: Zuhause und Arbeit als Schnellknöpfe, Favoriten als Start, Zwischenziel oder Ziel, umbenennen, sortieren, löschen; letzte Ziele verwalten']],
@@ -277,6 +278,8 @@ export async function plan(opts = {}) {
     }
     if (opts.only == null) app.sel = bestIndex();
     const n = app.plans.reduce((a, p) => a + (p?.chargers?.length || 0), 0);
+    const errs = [...new Set(app.plans.flatMap(p => p?.searchErrors || []))];
+    if (!n && errs.length) { status('Keine Ladestationen gefunden. TomTom meldet: ' + esc(errs.slice(0, 3).join(' / ')), 'bad'); renderAll(); return; }
     status(`Fertig: ${n} Lader entlang der Strecken gefunden${TT.hasKey() ? ', Belegung live von TomTom' : ' (OpenStreetMap, ohne Belegung)'}. Fahrzeiten ${TT.hasKey() ? 'inkl. aktuellem Verkehr' : 'ohne Verkehr'} · ${fmtNum(app.tempC, 0)} °C · Faktor ${fmtNum(factor, 2)}.`);
     renderAll();
   } catch (e) {
