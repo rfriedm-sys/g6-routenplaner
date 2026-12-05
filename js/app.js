@@ -5,8 +5,9 @@ import { obd } from './obd.js';
 import { Nav } from './nav.js';
 import { Stats } from './stats.js';
 
-export const VERSION = '0.1';
+export const VERSION = '0.1.1';
 const NEWS = [
+  ['0.1.1', ['Ohne TomTom-Schlüssel: Ladestationen aus OpenStreetMap entlang der ganzen Strecke statt nur der ersten 400 im Umkreis']],
   ['0.1', ['Erste Version für den XPENG G6: Planen mit Ladestopps, TomTom-Verkehr und -Belegung, OBD direkt im Auto-Browser (iCar Pro 2S), Navigation mit Neuplanung, Verbrauchsstatistik mit persönlichem Faktor']],
 ];
 

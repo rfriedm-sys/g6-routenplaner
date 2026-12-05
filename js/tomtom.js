@@ -148,16 +148,18 @@ function normPOI(r) {
   };
 }
 async function chargersOverpass(points, o) {
-  // Ersatz ohne TomTom-Schlüssel: OpenStreetMap
-  const box = points.reduce((b, p) => [Math.min(b[0], p.lat), Math.min(b[1], p.lon), Math.max(b[2], p.lat), Math.max(b[3], p.lon)], [90, 180, -90, -180]);
-  const pad = (o.radius || 15000) / 111000;
-  const q = `[out:json][timeout:25];node["amenity"="charging_station"](${box[0] - pad},${box[1] - pad},${box[2] + pad},${box[3] + pad});out 400;`;
+  // Ersatz ohne TomTom-Schlüssel: OpenStreetMap, als Korridor entlang der Route (nicht als Rechteck)
+  const R = Math.round(o.radius || Math.max(2000, (o.maxDetourKm || 10) * 500));
+  const line = thin(points, 120).map(p => `${p.lat.toFixed(4)},${p.lon.toFixed(4)}`).join(',');
+  const q = `[out:json][timeout:40];nwr["amenity"="charging_station"](around:${R},${line});out center tags 2000;`;
   const j = await getJSON('https://overpass-api.de/api/interpreter', { method: 'POST', body: 'data=' + encodeURIComponent(q) }, 'Overpass');
   return j.elements.map(e => {
-    const t = e.tags || {};
-    const kw = Math.max(0, ...Object.entries(t).filter(([k]) => /output|power/.test(k)).map(([, v]) => parseFloat(v) || 0));
-    return { id: 'osm' + e.id, name: t.name || t.operator || t.brand || 'Ladestation', brands: [t.operator, t.brand, t.network].filter(Boolean), address: [t['addr:street'], t['addr:city']].filter(Boolean).join(', '), lat: e.lat, lon: e.lon, maxKW: kw > 1000 ? kw / 1000 : kw, dc: /ccs|chademo/i.test(Object.keys(t).join(' ')), connectors: [], detourSec: null, detourM: null, availId: null, src: 'OSM' };
-  }).filter(c => !o.minKW || c.maxKW >= o.minKW || c.maxKW === 0);
+    const t = e.tags || {}, lat = e.lat ?? e.center?.lat, lon = e.lon ?? e.center?.lon;
+    let kw = Math.max(0, ...Object.entries(t).filter(([k]) => /output|power/.test(k)).map(([, v]) => parseFloat(String(v).replace(',', '.')) || 0));
+    if (kw > 1000) kw /= 1000;
+    const m = String(t.name || '').match(/(\d{2,3})\s*kW/i); if (!kw && m) kw = +m[1];
+    return { id: 'osm' + e.type[0] + e.id, name: t.name || t.brand || t.operator || 'Ladestation', brands: [t.operator, t.brand, t.network].filter(Boolean), address: [t['addr:street'], t['addr:housenumber'], t['addr:city']].filter(Boolean).join(' '), lat, lon, maxKW: kw, dc: /ccs|chademo/i.test(Object.keys(t).join(' ')) || kw > 43, connectors: [], detourSec: null, detourM: null, availId: null, src: 'OSM' };
+  }).filter(c => c.lat != null && (!o.minKW || c.maxKW >= o.minKW || c.maxKW === 0));
 }
 
 // ---------- Belegung ----------
