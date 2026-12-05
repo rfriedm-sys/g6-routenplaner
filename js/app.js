@@ -5,8 +5,9 @@ import { obd } from './obd.js';
 import { Nav } from './nav.js';
 import { Stats } from './stats.js';
 
-export const VERSION = '0.1.2';
+export const VERSION = '0.1.3';
 const NEWS = [
+  ['0.1.3', ['Adressbuch: Zuhause und Arbeit als Schnellknöpfe, Favoriten als Start, Zwischenziel oder Ziel, umbenennen, sortieren, löschen; letzte Ziele verwalten']],
   ['0.1.2', ['Währungen: Tarife je Anbieter in EUR oder RON, Anzeigewährung wählbar, Wechselkurs automatisch (EZB)']],
   ['0.1.1', ['Ohne TomTom-Schlüssel: Ladestationen aus OpenStreetMap entlang der ganzen Strecke statt nur der ersten 400 im Umkreis']],
   ['0.1', ['Erste Version für den XPENG G6: Planen mit Ladestopps, TomTom-Verkehr und -Belegung, OBD direkt im Auto-Browser (iCar Pro 2S), Navigation mit Neuplanung, Verbrauchsstatistik mit persönlichem Faktor']],
@@ -107,22 +108,79 @@ function renderVias() {
   });
 }
 function fillLists() {
-  $('#selFav').innerHTML = `<option value="">★ Favoriten (${S.favorites.length})</option>` + S.favorites.map((f, i) => `<option value="${i}">${esc(f.name)}</option>`).join('');
+  $('#btnBook').textContent = `★ Adressbuch (${S.favorites.length})`;
   $('#selRecent').innerHTML = `<option value="">🕘 Zuletzt (${S.recent.length})</option>` + S.recent.map((f, i) => `<option value="${i}">${esc(f.name)}</option>`).join('');
+  const h = S.favorites.find(f => f.kind === 'home'), w = S.favorites.find(f => f.kind === 'work');
+  $('#btnHome').title = h ? h.addr || h.name : 'Noch nicht gespeichert';
+  $('#btnWork').title = w ? w.addr || w.name : 'Noch nicht gespeichert';
+  if (!$('#abook').classList.contains('hidden')) renderBook();
 }
+// ---------------- Adressbuch ----------------
+const KIND = { home: '🏠', work: '💼', fav: '★' };
+function bookEntry(p, kind = 'fav', name) {
+  return { name: name || p.label || p.name.split(',')[0], addr: p.addr || p.name, lat: p.lat, lon: p.lon, kind };
+}
+function asPoint(f) { return { name: f.name + (f.addr && f.addr !== f.name ? ', ' + f.addr : ''), lat: f.lat, lon: f.lon, label: f.name }; }
+function saveToBook(p, kind = 'fav') {
+  const name = kind === 'home' ? 'Zuhause' : kind === 'work' ? 'Arbeit' : prompt('Name für diese Adresse:', p.label || p.name.split(',')[0]);
+  if (!name) return false;
+  if (kind !== 'fav') S.favorites = S.favorites.filter(f => f.kind !== kind);
+  S.favorites.push(bookEntry(p, kind, name)); save(); fillLists(); toast(`„${name}“ gespeichert`); return true;
+}
+function quick(kind) {
+  const f = S.favorites.find(x => x.kind === kind);
+  if (f) { setDest(asPoint(f)); return; }
+  const label = kind === 'home' ? 'Zuhause' : 'Arbeit';
+  if (app.dest && confirm(`${label} ist noch nicht gespeichert. Das aktuelle Ziel „${app.dest.name}“ als ${label} speichern?`)) saveToBook(app.dest, kind);
+  else { toast(`${label} im Adressbuch festlegen`); openBook(); }
+}
+function openBook() { $('#abook').classList.remove('hidden'); renderBook(); }
+function renderBook() {
+  const order = { home: 0, work: 1, fav: 2 };
+  const list = S.favorites.map((f, i) => ({ f, i })).sort((a, b) => order[a.f.kind || 'fav'] - order[b.f.kind || 'fav']);
+  $('#abList').innerHTML = list.map(({ f, i }) => `<div class="abItem"><div class="ic">${KIND[f.kind || 'fav']}</div><div><b>${esc(f.name)}</b><div class="small muted">${esc(f.addr || '')}</div></div>
+    <div class="acts"><button class="btn primary" data-ab="dest" data-i="${i}">Ziel</button><button class="btn" data-ab="via" data-i="${i}">Zwischenziel</button><button class="btn" data-ab="start" data-i="${i}">Start</button>
+    <button class="btn" data-ab="ren" data-i="${i}" title="Umbenennen">✎</button><button class="btn" data-ab="kind" data-i="${i}" title="Zuhause / Arbeit / Favorit">${KIND[f.kind || 'fav']}↻</button><button class="btn" data-ab="up" data-i="${i}" title="nach oben">↑</button><button class="btn" data-ab="del" data-i="${i}" title="Löschen">✕</button></div></div>`).join('')
+    || '<div class="small muted">Noch leer. Oben eine Adresse suchen, unten ein letztes Ziel mit ★ speichern oder beim Ziel auf ☆ tippen.</div>';
+  $('#abRecent').innerHTML = S.recent.map((r, i) => `<div class="abItem"><div class="ic">🕘</div><div>${esc(r.name)}</div><div class="acts"><button class="btn primary" data-rc="dest" data-i="${i}">Ziel</button><button class="btn" data-rc="via" data-i="${i}">Zwischenziel</button><button class="btn" data-rc="save" data-i="${i}">★ speichern</button><button class="btn" data-rc="del" data-i="${i}">✕</button></div></div>`).join('') || '<div class="small muted">Noch keine.</div>';
+}
+$('#abook').addEventListener('click', e => {
+  if (e.target.id === 'abook' || e.target.id === 'abClose') { $('#abook').classList.add('hidden'); return; }
+  const b = e.target.closest('[data-ab],[data-rc]'); if (!b) return;
+  const i = +b.dataset.i;
+  if (b.dataset.ab) {
+    const f = S.favorites[i]; const act = b.dataset.ab;
+    if (act === 'dest') { setDest(asPoint(f)); $('#abook').classList.add('hidden'); }
+    if (act === 'via') { addVia(asPoint(f)); $('#abook').classList.add('hidden'); }
+    if (act === 'start') { setStart(asPoint(f)); $('#abook').classList.add('hidden'); }
+    if (act === 'ren') { const n = prompt('Neuer Name:', f.name); if (n) { f.name = n; save(); } }
+    if (act === 'kind') {
+      const next = { fav: 'home', home: 'work', work: 'fav' }[f.kind || 'fav'];
+      if (next !== 'fav') S.favorites.forEach(x => { if (x.kind === next) x.kind = 'fav'; });
+      f.kind = next; if (next === 'home') f.name = 'Zuhause'; if (next === 'work') f.name = 'Arbeit'; save();
+    }
+    if (act === 'up' && i > 0) { [S.favorites[i - 1], S.favorites[i]] = [S.favorites[i], S.favorites[i - 1]]; save(); }
+    if (act === 'del' && confirm(`„${f.name}“ löschen?`)) { S.favorites.splice(i, 1); save(); }
+  } else {
+    const r = S.recent[i]; const act = b.dataset.rc;
+    if (act === 'dest') { setDest(r); $('#abook').classList.add('hidden'); }
+    if (act === 'via') { addVia(r); $('#abook').classList.add('hidden'); }
+    if (act === 'save') saveToBook(r);
+    if (act === 'del') { S.recent.splice(i, 1); save(); }
+  }
+  fillLists(); renderBook();
+});
 autocomplete($('#inStart'), setStart);
 autocomplete($('#inDest'), setDest);
+autocomplete($('#abSearch'), p => { $('#abSearch').value = ''; saveToBook(p); });
 $$('[data-clear]').forEach(b => b.onclick = () => { if (b.dataset.clear === 'inStart') setStart(null); else setDest(null); });
 $('#btnVia').onclick = () => addVia();
 $('#btnSwap').onclick = () => { const s = app.start, d = app.dest; setStart(d); app.dest = s; $('#inDest').value = s?.name || ''; drawMarkers(); };
-$('#selFav').onchange = e => { const f = S.favorites[e.target.value]; if (f) setDest(f); e.target.value = ''; };
+$('#btnBook').onclick = openBook;
+$('#btnHome').onclick = () => quick('home');
+$('#btnWork').onclick = () => quick('work');
 $('#selRecent').onchange = e => { const f = S.recent[e.target.value]; if (f) setDest(f); e.target.value = ''; };
-$('#btnFav').onclick = () => {
-  if (!app.dest) return toast('Erst ein Ziel wählen.');
-  const name = prompt('Name für den Favoriten:', app.dest.name.split(',')[0]);
-  if (!name) return;
-  S.favorites.push({ ...app.dest, name }); save(); fillLists(); toast('Favorit gespeichert');
-};
+$('#btnFav').onclick = () => { if (!app.dest) return toast('Erst ein Ziel wählen.'); saveToBook(app.dest); };
 $('#btnHere').onclick = async () => {
   const p = await gpsOnce(); if (!p) return toast('Kein GPS.');
   let name = 'Mein Standort'; try { name = await TT.reverse(p); } catch {}
@@ -495,6 +553,7 @@ function keyHint() { $('#keyHint').classList.toggle('hidden', TT.hasKey()); }
 export const nav = new Nav(app);
 export const stats = new Stats();
 $('#ver').textContent = 'v' + VERSION;
+S.favorites.forEach(f => { if (!f.kind) f.kind = 'fav'; if (!f.addr) f.addr = ''; });
 renderProvChips(); fillLists(); keyHint(); updateCarInfo(); refreshFx();
 gpsOnce().then(drawMarkers);
 if (S.obd.autoConnect && obd.supported) obd.connect(false);

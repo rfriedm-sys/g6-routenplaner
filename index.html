@@ -41,7 +41,9 @@
       <button class="btn icon" data-clear="inDest">✕</button>
     </div>
     <div class="row">
-      <select id="selFav" class="grow"><option value="">★ Favoriten</option></select>
+      <button id="btnHome" class="btn">🏠 Zuhause</button>
+      <button id="btnWork" class="btn">💼 Arbeit</button>
+      <button id="btnBook" class="btn grow">★ Adressbuch</button>
       <select id="selRecent" class="grow"><option value="">🕘 Zuletzt</option></select>
       <button id="btnSwap" class="btn icon" title="Start und Ziel tauschen">⇄</button>
     </div>
@@ -223,6 +225,17 @@
   </section>
 </main>
 
+<div id="abook" class="modal hidden">
+  <div class="modalBox">
+    <div class="row"><h2 class="grow" style="margin:0">Adressbuch</h2><button class="btn" id="abClose">Schließen</button></div>
+    <div class="row mt">
+      <div class="ac grow"><input id="abSearch" placeholder="Neue Adresse suchen und speichern …" autocomplete="off"><div class="acList"></div></div>
+    </div>
+    <div id="abList" class="list mt"></div>
+    <h2 class="up mt">Zuletzt angefahren</h2>
+    <div id="abRecent" class="list"></div>
+  </div>
+</div>
 <div id="toast" class="toast hidden"></div>
 <script src="vendor/leaflet/leaflet.js"></script>
 <script type="module" src="js/app.js"></script>

@@ -136,3 +136,11 @@ input[type=checkbox]{width:24px;height:24px;min-height:0;accent-color:var(--acc)
   .brand small{display:none}
 }
 .tbl select{min-width:92px;min-height:40px;padding:6px 8px}
+
+/* Adressbuch */
+.modal{position:fixed;inset:0;z-index:2500;background:#000a;display:flex;align-items:flex-start;justify-content:center;padding:20px 12px;overflow:auto}
+.modalBox{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:16px 18px;width:min(940px,100%)}
+.abItem{display:grid;grid-template-columns:34px 1fr auto;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.abItem .ic{font-size:24px;text-align:center}
+.abItem .acts{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.abItem .acts .btn{min-height:42px;padding:6px 11px;font-size:15px}
