@@ -1,0 +1,364 @@
+// Unterwegs: Abbiegehinweise, Live-Akku vom OBD, laufende Neuplanung der Ladestopps
+import { S } from './store.js';
+import * as TT from './tomtom.js';
+import { planFull } from './planner.js';
+import { obd } from './obd.js';
+import { $, $$, esc, fmtTime, fmtDur, fmtNum, toast, gmaps } from './util.js';
+import { slotsHTML, lastCar, addVia, showView, plan as planAgain } from './app.js';
+
+const arrowIcon = h => L.divIcon({ className: '', iconSize: [34, 34], iconAnchor: [17, 17],
+  html: `<div style="width:34px;height:34px;transform:rotate(${h || 0}deg)"><svg viewBox="0 0 34 34" width="34" height="34"><path d="M17 2 L30 31 L17 24 L4 31 Z" fill="#4c8dff" stroke="#fff" stroke-width="2.5"/></svg></div>` });
+
+export class Nav {
+  constructor(app) {
+    this.app = app; this.active = false; this.sound = true; this.follow = true; this.spoken = new Set();
+    this.nearMode = 'here';
+    $('#btnSound').onclick = () => { this.sound = !this.sound; $('#btnSound').textContent = this.sound ? '🔊 Ton an' : '🔇 Ton aus'; };
+    $('#btnRepeat').onclick = () => { const n = this.nextInstr(); if (n) this.say(this.instrText(n.i, n.d)); };
+    $('#btnReplan').onclick = () => this.replanFromHere('Neu geplant');
+    $('#btnNavEnd').onclick = () => this.stop();
+    $('#btnFollow').onclick = () => { this.follow = true; $('#btnFollow').classList.add('on'); this.center(); };
+    $('#btnOverview').onclick = () => { this.follow = false; $('#btnFollow').classList.remove('on'); if (this.route) this.map.fitBounds(this.route.points.map(p => [p.lat, p.lon]), { padding: [30, 30] }); };
+    $$('[data-near]').forEach(b => b.onclick = () => { this.nearMode = b.dataset.near; $$('[data-near]').forEach(x => x.classList.toggle('on', x === b)); this.loadNear(); });
+    obd.addEventListener('data', () => this.renderTiles());
+    setInterval(() => { $('#navClock').textContent = fmtTime(Date.now()); }, 5000);
+  }
+  ensureMap() {
+    if (this.map) return;
+    this.map = L.map('navMap', { zoomControl: true }).setView([45.9, 24.9], 7);
+    this.base = L.tileLayer(TT.tileUrl(true), { maxZoom: 19, attribution: TT.hasKey() ? '© TomTom' : '© OSM' }).addTo(this.map);
+    const tr = TT.trafficTileUrl(); if (tr) this.traf = L.tileLayer(tr, { maxZoom: 19, opacity: .8 }).addTo(this.map);
+    this.layer = L.layerGroup().addTo(this.map);
+    this.me = L.marker([45.9, 24.9], { icon: arrowIcon(0), zIndexOffset: 2000 });
+    this.map.on('dragstart', () => { this.follow = false; $('#btnFollow').classList.remove('on'); });
+  }
+  refreshTiles() {
+    if (!this.map) return;
+    this.map.removeLayer(this.base); if (this.traf) this.map.removeLayer(this.traf);
+    this.base = L.tileLayer(TT.tileUrl(true), { maxZoom: 19 }).addTo(this.map);
+    const tr = TT.trafficTileUrl(); this.traf = tr ? L.tileLayer(tr, { maxZoom: 19, opacity: .8 }).addTo(this.map) : null;
+  }
+  show() {
+    this.ensureMap();
+    setTimeout(() => this.map.invalidateSize(), 60);
+    this.watchGps();
+    $('#navClock').textContent = fmtTime(Date.now());
+    this.render();
+    if (!this.nearLoaded) { this.nearLoaded = true; this.loadNear(); }
+  }
+  watchGps() {
+    if (this.watch != null || !navigator.geolocation) return;
+    this.watch = navigator.geolocation.watchPosition(p => this.onPos(p), e => { $('#navGps').textContent = 'GPS: ' + e.message; }, { enableHighAccuracy: true, maximumAge: 1000, timeout: 20000 });
+  }
+  say(t) {
+    if (!this.sound || !window.speechSynthesis) return;
+    const u = new SpeechSynthesisUtterance(t); u.lang = 'de-DE'; u.rate = 1.02;
+    speechSynthesis.cancel(); speechSynthesis.speak(u);
+  }
+
+  // ---------- Route übernehmen ----------
+  start() {
+    const a = this.app, p = a.plans[a.sel]; if (!p) return toast('Erst eine Route berechnen.');
+    this.ensureMap();
+    this.plan = p; this.startSoc = a.startSoc; this.startedAt = Date.now();
+    this.dest = a.dest; this.vias = a.vias.filter(Boolean);
+    this.setRoute(p.rt2 || p.rt, p.stops);
+    this.active = true; this.offCount = 0; this.spoken.clear();
+    this.lastSocCheck = { soc: obd.data.soc ?? a.startSoc, off: 0, t: Date.now() };
+    clearInterval(this.t1); clearInterval(this.t2); clearInterval(this.t3);
+    this.t1 = setInterval(() => this.liveCheck(), 60000);
+    this.t2 = setInterval(() => this.availCheck(), 180000);
+    this.t3 = setInterval(() => this.trafficCheck(), 300000);
+    setTimeout(() => this.availCheck(), 5000);
+    this.say(p.stops.length ? `Navigation gestartet. Erster Ladestopp: ${p.stops[0].c.name}.` : 'Navigation gestartet.');
+    this.render(); this.center();
+  }
+  stop() {
+    this.active = false; clearInterval(this.t1); clearInterval(this.t2); clearInterval(this.t3);
+    this.layer?.clearLayers(); $('#instr').classList.add('hidden'); $('#navBanner').classList.add('hidden');
+    this.say('Navigation beendet.'); this.render(); showView('plan');
+  }
+  setRoute(rt, stops) {
+    this.route = rt;
+    const pts = rt.points, d = new Float64Array(pts.length);
+    for (let i = 1; i < pts.length; i++) d[i] = d[i - 1] + TT.dist(pts[i - 1], pts[i]);
+    this.cumd = d; this.offIdx = 0; this.offM = 0;
+    this.stops = stops.map(s => ({ ...s, routeOff: d[this.nearest(s.c, 0, pts.length - 1)] }));
+    // Energie entlang der Route für Live-Prognose
+    const total = rt.kWh || stops.reduce((a, s) => a, 0) || (rt.km * 0.2);
+    this.kWhPerM = total / Math.max(1, d[d.length - 1]);
+    this.instr = (rt.instructions || []).slice().sort((a, b) => a.off - b.off);
+    this.drawRoute();
+  }
+  nearest(p, from, to) {
+    let best = from, bd = Infinity; const cosL = Math.cos(p.lat * Math.PI / 180), pts = this.route.points;
+    for (let i = Math.max(0, from); i <= Math.min(pts.length - 1, to); i++) {
+      const dy = pts[i].lat - p.lat, dx = (pts[i].lon - p.lon) * cosL, q = dx * dx + dy * dy;
+      if (q < bd) { bd = q; best = i; }
+    }
+    return best;
+  }
+  drawRoute() {
+    this.layer.clearLayers();
+    const ll = this.route.points.map(p => [p.lat, p.lon]);
+    L.polyline(ll, { color: '#1b3a66', weight: 11, opacity: .9 }).addTo(this.layer);
+    L.polyline(ll, { color: '#4c8dff', weight: 7 }).addTo(this.layer);
+    this.stops.forEach((s, i) => L.marker([s.c.lat, s.c.lon], { icon: L.divIcon({ className: '', html: `<div class="pin" style="background:${s.c.prov.color}">${i + 1}</div>`, iconSize: [30, 30], iconAnchor: [15, 15] }) }).addTo(this.layer).bindPopup(`<b>${esc(s.c.name)}</b><br>${Math.round(s.c.maxKW)} kW`));
+    if (this.dest) L.marker([this.dest.lat, this.dest.lon], { icon: L.divIcon({ className: '', html: '<div class="pin" style="background:#222">🏁</div>', iconSize: [30, 30], iconAnchor: [15, 15] }) }).addTo(this.layer);
+    this.me.addTo(this.layer);
+  }
+
+  // ---------- GPS ----------
+  onPos(pos) {
+    const c = pos.coords;
+    this.gps = { lat: c.latitude, lon: c.longitude, acc: c.accuracy, heading: c.heading, speed: c.speed != null ? c.speed * 3.6 : null, t: pos.timestamp };
+    this.app.gps = this.gps;
+    $('#navGps').textContent = `GPS ±${Math.round(c.accuracy)} m · Route: ${this.route?.source || '–'}`;
+    if (this.me) { this.me.setLatLng([c.latitude, c.longitude]); if (c.heading != null && !isNaN(c.heading)) this.me.setIcon(arrowIcon(c.heading)); if (!this.me._map) this.me.addTo(this.layer); }
+    if (this.active) this.track();
+    if (this.follow) this.center();
+    this.renderTiles(); this.renderInstr(); this.renderNext(); this.renderDest();
+  }
+  center() {
+    if (!this.map || !this.gps) return;
+    const z = Math.max(this.map.getZoom(), 15);
+    const v = this.gps.speed || 0, zoom = v > 100 ? 14 : v > 60 ? 15 : 16;
+    this.map.setView([this.gps.lat, this.gps.lon], this.active ? zoom : z, { animate: true });
+  }
+  track() {
+    const pts = this.route.points;
+    const i = this.nearest(this.gps, this.offIdx - 30, this.offIdx + 600);
+    const dev = TT.dist(this.gps, pts[i]);
+    if (dev < 45 + (this.gps.acc || 0)) { this.offIdx = i; this.offM = this.cumd[i]; this.offCount = 0; }
+    else if ((this.gps.acc || 99) < 50) {
+      this.offCount++;
+      if (this.offCount >= 3 && !this.rerouting) this.reroute('Neue Route berechnet');
+    }
+    // Ladestopp erreicht?
+    const next = this.stops[0];
+    if (next && TT.dist(this.gps, next.c) < 150) {
+      if (!next.arrived) { next.arrived = true; this.say(`Ladestopp erreicht: ${next.c.name}. Laden auf ${next.target} Prozent.`); }
+    } else if (next?.arrived && TT.dist(this.gps, next.c) > 600) {
+      this.stops.shift(); this.lastSocCheck = { soc: obd.data.soc ?? next.target, off: this.offM, t: Date.now() };
+      this.say(this.stops[0] ? `Weiter zum nächsten Ladestopp: ${this.stops[0].c.name}.` : 'Weiter zum Ziel.');
+    }
+    // Ansagen
+    const n = this.nextInstr();
+    if (n) for (const th of [1000, 300, 60]) {
+      const key = n.idx + '@' + th;
+      if (n.d <= th && n.d > th * 0.4 && !this.spoken.has(key)) { this.spoken.add(key); this.say(this.instrText(n.i, n.d)); break; }
+    }
+  }
+  nextInstr() {
+    if (!this.instr?.length) return null;
+    const idx = this.instr.findIndex(x => x.off > this.offM + 8);
+    if (idx < 0) return null;
+    return { idx, i: this.instr[idx], d: this.instr[idx].off - this.offM, after: this.instr[idx + 1] };
+  }
+  instrText(i, d) { const m = d > 950 ? `In ${fmtNum(d / 1000, 1)} Kilometern` : d > 80 ? `In ${Math.round(d / 50) * 50} Metern` : 'Jetzt'; return `${m} ${i.msg.charAt(0).toLowerCase() + i.msg.slice(1)}`; }
+  remainingSec(toOff) {
+    // Restzeit über die Anweisungen (kumulierte Zeiten von TomTom) interpolieren
+    const ins = this.instr.filter(x => x.tsec != null);
+    const tAt = m => {
+      if (!ins.length) return m / (this.route.km * 1000) * this.route.sec;
+      let k = ins.findIndex(x => x.off >= m); if (k <= 0) return k < 0 ? ins[ins.length - 1].tsec : 0;
+      const a = ins[k - 1], b = ins[k]; return a.tsec + (b.tsec - a.tsec) * (m - a.off) / ((b.off - a.off) || 1);
+    };
+    return Math.max(0, tAt(toOff) - tAt(this.offM));
+  }
+
+  // ---------- Prognose und Neuplanung ----------
+  liveSoc() { return obd.connected && obd.data.soc != null ? obd.data.soc : null; }
+  socAt(off) {
+    const live = this.liveSoc(), cap = S.vehicle.capacity;
+    if (live == null) return null;
+    // tatsächlicher Verbrauch seit letzter Messung vs. Plan → Korrektur
+    const lc = this.lastSocCheck; let ratio = 1;
+    const plannedPct = (this.offM - lc.off) * this.kWhPerM / cap * 100, actualPct = lc.soc - live;
+    if (this.offM - lc.off > 20000 && plannedPct > 2) ratio = Math.min(1.5, Math.max(0.7, actualPct / plannedPct));
+    this.ratio = ratio;
+    return live - (off - this.offM) * this.kWhPerM * ratio / cap * 100;
+  }
+  async liveCheck() {
+    if (!this.active) return;
+    const next = this.stops[0];
+    const target = next ? next.routeOff : this.cumd[this.cumd.length - 1];
+    const arr = this.socAt(target);
+    if (arr == null) return;
+    const need = next ? S.plan.reserve - 4 : S.plan.destSoc - 4;
+    if (arr < need) {
+      this.say('Der Verbrauch ist höher als geplant. Ich plane die Ladestopps neu.');
+      await this.replanFromHere('Höherer Verbrauch – Ladestopps angepasst');
+    } else if (next && arr > S.plan.reserve + 25 && this.stops.length >= 1 && !this.skipOffered) {
+      // Vielleicht kann ein Stopp entfallen oder weiter hinten liegen
+      this.skipOffered = true;
+      this.banner(`Weniger Verbrauch als geplant: Ankunft an ${esc(next.c.name)} mit ca. ${Math.round(arr)} %.`, [['Neu planen', () => this.replanFromHere('Ladestopps angepasst')]]);
+    }
+  }
+  async availCheck() {
+    if (!this.active || !this.stops[0]?.c.availId) return;
+    const s = this.stops[0];
+    try { s.c.avail = await TT.availability(s.c.availId, 0); } catch { return; }
+    this.renderNext();
+    const a = s.c.avail;
+    if (!a?.known) return;
+    if (a.avail === 0 || a.oos >= a.total) {
+      // bestes freies Ausweichziel suchen
+      await Promise.allSettled(s.alts.filter(x => x.availId).slice(0, 6).map(async x => { x.avail = await TT.availability(x.availId); }));
+      const alt = s.alts.find(x => x.avail?.known && x.avail.avail >= 1 && x.maxKW >= Math.min(S.plan.minKW, s.c.maxKW));
+      const why = a.oos >= a.total ? 'gestört' : 'alle belegt';
+      if (alt) {
+        this.say(`Achtung: An ${s.c.name} sind ${why}. Ausweichen nach ${alt.name} möglich.`);
+        this.banner(`${esc(s.c.name)}: ${why}. Ausweichen nach <b>${esc(alt.name)}</b> (${alt.avail.avail} von ${alt.avail.total} frei, ${Math.round(alt.maxKW)} kW)?`, [['Wechseln', () => this.switchStop(alt)], ['Behalten', () => {}]]);
+      } else this.banner(`${esc(s.c.name)}: ${why}. Kein freier Ausweichlader in der Nähe bekannt.`, [['Neu planen', () => this.replanFromHere('Neu geplant')]]);
+    }
+  }
+  async trafficCheck() {
+    if (!this.active || !TT.hasKey() || this.rerouting) return;
+    const before = this.remainingSec(this.cumd[this.cumd.length - 1]);
+    await this.reroute(null);
+    const after = this.remainingSec(this.cumd[this.cumd.length - 1]);
+    if (after - before > 300) { this.say(`Verkehr: etwa ${Math.round((after - before) / 60)} Minuten Verzögerung.`); }
+  }
+  async switchStop(c) {
+    const s = this.stops[0];
+    this.stops[0] = { ...s, c, alts: s.alts.filter(x => x.id !== c.id).concat([s.c]), arrived: false };
+    this.app.avoid.add(s.c.id);
+    await this.reroute('Ladestopp gewechselt');
+    this.say(`Neuer Ladestopp: ${c.name}.`);
+  }
+  async reroute(msg) {
+    if (!this.gps) return;
+    this.rerouting = true;
+    try {
+      const rest = [...this.stops.map(s => ({ p: s.c, off: Math.max(s.routeOff, this.offM + 1), s })), ...this.vias.map(v => ({ p: v, off: this.cumd[this.nearest(v, 0, this.route.points.length - 1)] })).filter(x => x.off > this.offM)].sort((a, b) => a.off - b.off);
+      this.vias = this.vias.filter(v => rest.some(r => r.p === v));
+      const locs = [this.gps, ...rest.map(r => r.p), this.dest];
+      const [rt] = await TT.route(locs, { ...this.app.lastOpt, alternatives: 0, heading: this.gps.heading, departAt: null });
+      this.setRoute(rt, this.stops);
+      this.offCount = 0; this.spoken.clear();
+      if (msg) toast(msg);
+      this.render();
+    } catch (e) { if (msg) toast('Neuberechnung fehlgeschlagen: ' + e.message); }
+    finally { this.rerouting = false; }
+  }
+  async replanFromHere(msg) {
+    if (!this.gps) return toast('Kein GPS.');
+    const soc = this.liveSoc() ?? Math.round(this.socAt(this.offM) ?? this.startSoc);
+    toast('Plane neu …');
+    try {
+      const locs = [this.gps, ...this.vias, this.dest];
+      const opt = { ...this.app.lastOpt, startSoc: soc, departTime: Date.now(), alternatives: 0, heading: this.gps.heading, departAt: null };
+      const [rt] = await TT.route(locs, opt);
+      const p = await planFull(rt, locs, { ...opt, avoid: this.app.avoid });
+      this.plan = p; this.lastSocCheck = { soc, off: 0, t: Date.now() };
+      this.setRoute(p.rt2 || p.rt, p.stops);
+      this.skipOffered = false;
+      const first = p.stops[0];
+      this.banner(`${esc(msg)}: ${p.stops.length} Ladestopp${p.stops.length === 1 ? '' : 's'}${first ? `, nächster <b>${esc(first.c.name)}</b> (km ${Math.round(first.offKm)}, Ankunft ${Math.round(first.arriveSoc)} %)` : ''}. Ankunft am Ziel ${fmtTime(p.arrival)} mit ${Math.round(p.arriveSoc)} %.`, [['OK', () => {}]]);
+      this.render();
+    } catch (e) { toast('Neuplanung fehlgeschlagen: ' + e.message); }
+  }
+  banner(html, buttons = []) {
+    const b = $('#navBanner'); b.classList.remove('hidden');
+    b.innerHTML = `<div class="grow">${html}</div>` + buttons.map((x, i) => `<button class="btn ${i === 0 ? 'primary' : ''}" data-b="${i}">${x[0]}</button>`).join('');
+    b.querySelectorAll('[data-b]').forEach(el => el.onclick = () => { b.classList.add('hidden'); buttons[+el.dataset.b][1](); });
+  }
+
+  // ---------- Anzeige ----------
+  render() { $('#btnNavEnd').classList.toggle('hidden', !this.active); $('#btnReplan').classList.toggle('hidden', !this.active); $('#btnRepeat').classList.toggle('hidden', !this.active); this.renderInstr(); this.renderNext(); this.renderTiles(); this.renderDest(); this.renderTraffic(); }
+  renderInstr() {
+    const box = $('#instr');
+    const n = this.active && this.nextInstr();
+    if (!n) { box.classList.add('hidden'); return; }
+    box.classList.remove('hidden');
+    const arrow = { TURN_LEFT: '←', TURN_RIGHT: '→', KEEP_LEFT: '↖', KEEP_RIGHT: '↗', BEAR_LEFT: '↖', BEAR_RIGHT: '↗', SHARP_LEFT: '↙', SHARP_RIGHT: '↘', MAKE_UTURN: '↶', ROUNDABOUT_RIGHT: '↻', ROUNDABOUT_LEFT: '↺', ROUNDABOUT_CROSS: '↻', ROUNDABOUT_BACK: '↶', ARRIVE: '🏁', ARRIVE_LEFT: '🏁', ARRIVE_RIGHT: '🏁', WAYPOINT_REACHED: '⚡', WAYPOINT_LEFT: '⚡', WAYPOINT_RIGHT: '⚡' }[n.i.man] || '↑';
+    const d = n.d >= 1000 ? fmtNum(n.d / 1000, 1) + ' km' : Math.round(n.d / 10) * 10 + ' m';
+    box.innerHTML = `<div class="row" style="flex-wrap:nowrap;gap:14px"><div style="font-size:44px;line-height:1">${arrow}</div><div class="grow"><div class="d">${d}</div><div class="m">${esc(n.i.msg)}</div>${n.i.road || n.i.street ? `<div class="small" style="color:#7fb0ff">${esc([n.i.road, n.i.street].filter(Boolean).join(' · '))}</div>` : ''}</div></div>` +
+      (n.after ? `<div class="n">Danach: ${esc(n.after.msg)} · nach ${fmtNum((n.after.off - n.i.off) / 1000, 1)} km</div>` : '');
+  }
+  renderNext() {
+    const el = $('#nextStop');
+    if (!this.active) { el.innerHTML = '<div class="lbl">Navigation</div><div class="small muted mt">Noch keine Route. Unter „Planen“ eine Route berechnen und „Navigation starten“ tippen – oder unten einen Lader mit „+ Stopp“ wählen.</div>'; return; }
+    const s = this.stops[0];
+    if (!s) { el.innerHTML = '<div class="lbl">Ladestopps</div><div class="val" style="font-size:24px">Kein weiterer Ladestopp</div>'; return; }
+    const dKm = Math.max(0, (s.routeOff - this.offM) / 1000);
+    const eta = Date.now() + this.remainingSec(s.routeOff) * 1000;
+    const arr = this.socAt(s.routeOff);
+    const a = s.c.avail;
+    const total = this.plan.stops.length, idx = total - this.stops.length + 1;
+    el.innerHTML = `<div class="lbl">Nächster Ladestopp (${idx} von ${total})</div>
+      <div style="font-size:21px;font-weight:700;margin-top:4px"><span class="sw" style="display:inline-block;width:12px;height:12px;border-radius:50%;background:${s.c.prov.color}"></span> ${esc(s.c.name)}</div>
+      <div class="huge">${fmtNum(dKm, dKm < 10 ? 1 : 0)} km</div>
+      <div>${fmtTime(eta)} · Ankunft mit <b>${arr != null ? Math.round(arr) : Math.round(s.arriveSoc)} %</b>${arr == null ? ' <span class="small muted">(Plan)</span>' : ''}</div>
+      <div class="small muted">laden auf ${s.target} % · ca. ${Math.round(s.min)} min · ${Math.round(s.c.maxKW)} kW${(lastCar()?.batTMax ?? 30) < 25 ? ` · ❄ vorwärmen ab ${fmtTime(eta - 25 * 60000)}` : ''}</div>
+      ${a?.known ? `<div class="${a.avail ? 'ok' : 'bad'}" style="font-size:22px;font-weight:700">${a.avail} von ${a.total} frei <span class="small muted">· ${fmtTime(a.at)}</span></div>` : '<div class="small muted">Belegung unbekannt</div>'}
+      <details class="mt"><summary class="small" style="color:var(--acc)">Alle Stopps bis zum Ziel (${this.stops.length + 1})</summary>${this.stops.map((x, i) => `<div class="small" style="padding:6px 0;border-bottom:1px solid #2a3039"><b>${i + 1}. ${esc(x.c.name)}</b> · km ${fmtNum((x.routeOff - this.offM) / 1000, 0)} · auf ${x.target} %${i === 0 ? '' : ` <button class="btn" style="min-height:32px;padding:2px 8px" data-skip="${i}">entfernen</button>`}</div>`).join('')}<div class="small" style="padding:6px 0">🏁 ${esc(this.dest?.name || '')}</div>
+      <div class="row mt"><a class="btn" target="_blank" href="${gmaps(s.c, this.gps)}">Google Maps</a><button class="btn" id="btnStopAlt">Ausweichlader</button></div></details>`;
+    el.querySelectorAll('[data-skip]').forEach(b => b.onclick = () => { this.stops.splice(+b.dataset.skip, 1); this.reroute('Stopp entfernt'); });
+    const ba = el.querySelector('#btnStopAlt');
+    if (ba) ba.onclick = () => this.banner('Ausweichlader: ' + s.alts.slice(0, 4).map((x, i) => `<button class="btn" data-alt="${i}">${esc(x.name)} · ${Math.round(x.maxKW)} kW</button>`).join(' '), [['Schließen', () => {}]]) || $('#navBanner').querySelectorAll('[data-alt]').forEach(b => b.onclick = () => { $('#navBanner').classList.add('hidden'); this.switchStop(s.alts[+b.dataset.alt]); });
+  }
+  renderTiles() {
+    const d = obd.data;
+    const sp = d.speed != null && obd.connected ? d.speed : this.gps?.speed;
+    $('#tSpeed').textContent = sp != null ? Math.round(sp) : '–';
+    const live = this.liveSoc();
+    const lc = lastCar();
+    $('#tSoc').textContent = live != null ? Math.round(live) + ' %' : (lc?.soc != null ? Math.round(lc.soc) + ' %' : '–');
+    const bt = d.batTMax ?? lc?.batTMax;
+    $('#tBat').innerHTML = (live != null ? 'vom Auto, live' : lc ? `zuletzt ${fmtTime(lc.t)}` : 'OBD nicht verbunden') + (bt != null ? `<br><span class="${bt < 15 ? 'bad' : bt < 25 ? 'warn' : 'ok'}">● ${Math.round(bt)} °C ${bt < 15 ? 'kalt' : bt < 25 ? 'kühl' : 'gut'}</span> <span class="muted">Akku</span>` : '') + (d.powerKW != null && obd.connected ? `<br>${fmtNum(d.powerKW)} kW` : '');
+  }
+  renderDest() {
+    const el = $('#destTile');
+    if (!this.active) { el.innerHTML = ''; el.classList.add('hidden'); return; }
+    el.classList.remove('hidden');
+    const end = this.cumd[this.cumd.length - 1];
+    const charge = this.stops.reduce((a, s) => a + s.min * 60, 0);
+    const eta = Date.now() + (this.remainingSec(end) + charge) * 1000;
+    el.innerHTML = `<div class="lbl">Ziel · ${fmtNum((end - this.offM) / 1000, 0)} km</div><div class="val">${fmtTime(eta)}</div><div class="small muted">Ankunft mit ca. ${Math.round(this.plan.arriveSoc)} %${this.ratio && Math.abs(this.ratio - 1) > 0.05 ? ` · Verbrauch ${this.ratio > 1 ? '+' : ''}${Math.round((this.ratio - 1) * 100)} % zum Plan` : ''}</div>`;
+  }
+  renderTraffic() {
+    const el = $('#trafficTile');
+    if (!this.active) { el.classList.add('hidden'); return; }
+    el.classList.remove('hidden');
+    const ahead = (this.route.traffic || []).filter(t => this.cumd[t.to] > this.offM && t.sec >= 60);
+    if (!ahead.length) { el.innerHTML = `<div class="lbl">Verkehr</div><div class="ok" style="font-size:20px;font-weight:700">frei</div>`; return; }
+    const t = ahead[0];
+    el.innerHTML = `<div class="lbl">Verkehr · ${TT.hasKey() ? 'TomTom' : ''}</div><div class="${t.sec > 600 ? 'bad' : 'warn'}" style="font-size:20px;font-weight:700">${t.cat === 'ROAD_WORK' ? 'Baustelle' : t.cat === 'ROAD_CLOSURE' ? 'Sperrung' : 'Stau'} +${fmtDur(t.sec)}</div><div class="small muted">in ${fmtNum((this.cumd[t.from] - this.offM) / 1000, 1)} km · ${fmtNum((this.cumd[t.to] - this.cumd[t.from]) / 1000, 1)} km lang${ahead.length > 1 ? ` · insgesamt +${fmtDur(ahead.reduce((a, x) => a + x.sec, 0))}` : ''}</div>`;
+  }
+
+  // ---------- Lader in der Nähe ----------
+  async loadNear() {
+    const list = $('#nearList');
+    const c = this.nearMode === 'dest' ? (this.dest || this.app.dest) : (this.gps || this.app.gps);
+    if (!c) { list.innerHTML = `<div class="small muted mt">${this.nearMode === 'dest' ? 'Kein Ziel gesetzt.' : 'Warte auf GPS …'}</div>`; return; }
+    list.innerHTML = '<div class="small muted mt">Suche Schnelllader …</div>';
+    try {
+      const r = this.nearMode === 'dest' ? 20000 : 25000;
+      let cs = await TT.chargersNear(c, r, 50);
+      const { providerOf } = await import('./store.js');
+      cs.forEach(x => { x.prov = providerOf(x.name, x.brands); x.d = TT.dist(c, x); });
+      cs = cs.filter(x => S.providers[x.prov.id]?.on !== false).sort((a, b) => a.d - b.d).slice(0, 15);
+      await Promise.allSettled(cs.filter(x => x.availId).map(async x => { x.avail = await TT.availability(x.availId); }));
+      const soc = this.liveSoc() ?? lastCar()?.soc;
+      list.innerHTML = cs.map((x, i) => {
+        const a = x.avail, col = !a?.known ? 'muted' : a.avail >= 2 ? 'ok' : a.avail === 1 ? 'warn' : 'bad';
+        const arr = soc != null && this.nearMode === 'here' ? ` · an ca. ${Math.round(soc - x.d / 1000 * 1.3 * 0.2 / S.vehicle.capacity * 100)} %` : '';
+        return `<div class="item"><span class="cdot" style="background:${x.prov.color}"></span><div><b>${esc(x.name)}</b><div class="small muted">${esc(x.address)}</div><div class="small">${fmtNum(x.d / 1000, 1)} km Luftlinie · ${esc(x.prov.name)} · ${Math.round(x.maxKW)} kW${arr}</div>${a?.known ? `<div class="${col}" style="font-weight:700">● ${a.avail} von ${a.total} frei</div>` : '<div class="small muted">Belegung unbekannt</div>'}</div><button class="btn ${i === 0 ? 'on' : ''}" data-add="${i}">+ Stopp</button></div>`;
+      }).join('') || '<div class="small muted mt">Keine Schnelllader gefunden.</div>';
+      list.querySelectorAll('[data-add]').forEach(b => b.onclick = () => this.addStop(cs[+b.dataset.add]));
+    } catch (e) { list.innerHTML = `<div class="bad small mt">${esc(e.message)}</div>`; }
+  }
+  async addStop(c) {
+    const target = +$('#nearTarget').value;
+    if (this.active) {
+      const soc = this.socAt(this.offM) ?? 50;
+      this.stops.unshift({ c, target, arriveSoc: soc, min: 20, kWh: 0, cost: 0, alts: [], routeOff: 0 });
+      await this.reroute(`${c.name} als nächster Ladestopp`);
+      this.say(`Neuer Ladestopp: ${c.name}.`);
+    } else if (this.app.dest) {
+      addVia({ ...c, name: c.name }); toast('Als Zwischenziel eingefügt'); showView('plan'); planAgain();
+    } else { window.open(gmaps(c, this.gps), '_blank'); }
+  }
+}

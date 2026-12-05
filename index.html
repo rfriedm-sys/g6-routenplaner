@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="de" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#14171c">
+<title>G6 Routenplaner</title>
+<link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+<link rel="stylesheet" href="css/app.css">
+<link rel="manifest" href="manifest.json">
+</head>
+<body>
+<header class="top">
+  <div class="brand">G6 <b>Routenplaner</b> <small id="ver"></small></div>
+  <button id="obdChip" class="chip" title="OBD-Adapter verbinden"><span class="dot"></span><span id="obdText">OBD verbinden</span></button>
+  <span id="tripChip" class="chip ghost hidden">● Fahrt wird erfasst</span>
+  <nav class="tabs">
+    <button data-view="plan" class="on">Planen</button>
+    <button data-view="nav">Unterwegs</button>
+    <button data-view="stats">Mein Verbrauch</button>
+    <button data-view="settings">Einstellungen</button>
+  </nav>
+</header>
+
+<!-- ================= PLANEN ================= -->
+<main id="view-plan" class="view on">
+  <section class="card">
+    <h2>Fahrt</h2>
+    <div id="keyHint" class="hint warn hidden">Ohne TomTom-Schlüssel plane ich mit OpenStreetMap (ohne Verkehr und ohne Belegung). Schlüssel unter <a href="#" data-goto="settings">Einstellungen</a> eintragen.</div>
+    <label>Start</label>
+    <div class="row">
+      <div class="ac grow"><input id="inStart" placeholder="Standort des Autos" autocomplete="off"><div class="acList"></div></div>
+      <button id="btnHere" class="btn">Hier</button>
+      <button class="btn icon" data-clear="inStart">✕</button>
+    </div>
+    <div id="vias"></div>
+    <label>Ziel</label>
+    <div class="row">
+      <div class="ac grow"><input id="inDest" placeholder="Adresse, Ort oder Klick auf die Karte" autocomplete="off"><div class="acList"></div></div>
+      <button id="btnFav" class="btn icon" title="Als Favorit speichern">☆</button>
+      <button class="btn icon" data-clear="inDest">✕</button>
+    </div>
+    <div class="row">
+      <select id="selFav" class="grow"><option value="">★ Favoriten</option></select>
+      <select id="selRecent" class="grow"><option value="">🕘 Zuletzt</option></select>
+      <button id="btnSwap" class="btn icon" title="Start und Ziel tauschen">⇄</button>
+    </div>
+    <button id="btnVia" class="btn small">+ Zwischenziel</button>
+
+    <div class="grid2">
+      <div>
+        <label>Abfahrt</label>
+        <input id="inDepart" type="datetime-local">
+        <div class="grid2">
+          <div><label>Akku bei Start %</label><div class="row"><input id="inSoc" type="number" min="1" max="100"><button id="btnSocAuto" class="btn">Auto</button></div></div>
+          <div><label>Akku am Ziel %</label><input id="inDestSoc" type="number" min="0" max="100"></div>
+        </div>
+        <div id="carInfo" class="small muted"></div>
+        <div class="grid2">
+          <div><label>Reserve am Lader %</label><input id="inReserve" type="number" min="3" max="40"></div>
+          <div><label>Max. Tempo km/h</label><input id="inMaxSpeed" type="number" min="60" max="200" step="10"></div>
+          <div><label>Routenart</label><select id="inRouteType"><option value="fastest">Schnellste</option><option value="eco">Sparsam</option><option value="shortest">Kürzeste</option></select></div>
+          <div><label>Maut</label><label class="check"><input id="inTolls" type="checkbox"> Mautstraßen meiden</label></div>
+        </div>
+      </div>
+      <div>
+        <label>Ladeanbieter <small class="muted">(antippen = an/aus · ★ = bevorzugt)</small></label>
+        <div id="provChips" class="chips"></div>
+        <label class="check"><input id="inOnlyFavs" type="checkbox"> nur bevorzugte Anbieter</label>
+        <div class="grid2">
+          <div><label>Mindestleistung Lader</label><select id="inMinKW"><option>50</option><option>100</option><option>150</option><option>200</option><option>250</option><option>300</option></select></div>
+          <div><label>Bevorzugte Ladeleistung</label><select id="inPrefKW"><option>150</option><option>200</option><option>250</option><option>300</option><option>400</option></select></div>
+          <div><label>Lader max. neben der Strecke</label><select id="inDetour"><option value="2">2 km</option><option value="5">5 km</option><option value="10">10 km</option><option value="20">20 km</option></select></div>
+          <div><label>Mindestens frei am Stopp</label><select id="inMinFree"><option value="1">1 Säule</option><option value="2">2 Säulen</option><option value="3">3 Säulen</option></select></div>
+          <div><label>Laden höchstens bis</label><select id="inChargeTo"><option>70</option><option>75</option><option>80</option><option>85</option><option>90</option><option>100</option></select></div>
+        </div>
+      </div>
+    </div>
+    <div class="row mt">
+      <button id="btnPlan" class="btn primary big">Routen berechnen</button>
+      <button id="btnClear" class="btn big">✕ Route löschen</button>
+    </div>
+    <div id="planStatus" class="small muted mt"></div>
+    <details class="small muted mt"><summary>Wie wählt der Planer die Ladestopps?</summary>
+      <p>Er rechnet den Verbrauch mit Tempo, Höhenprofil, Außentemperatur und deinem persönlichen Faktor. Dann fährt er so weit, wie der Akku mit Reserve reicht, und wählt im erreichbaren Abschnitt den Lader mit der besten Mischung aus: weit kommen, hohe Ladeleistung, bevorzugter Anbieter, wenig Umweg, freie Säulen und günstiger Tarif. Geladen wird nur so viel wie nötig, höchstens bis zum eingestellten Wert. Jeden Stopp kannst du tauschen oder meiden.</p>
+    </details>
+  </section>
+
+  <div class="split">
+    <div id="map" class="map"></div>
+    <div id="routeCards" class="routeCards"></div>
+  </div>
+
+  <section id="chartCard" class="card hidden">
+    <h2>Ladestand entlang der Strecke</h2>
+    <div id="chart"></div>
+  </section>
+
+  <section id="schedule" class="card hidden"></section>
+</main>
+
+<!-- ================= UNTERWEGS ================= -->
+<main id="view-nav" class="view dark">
+  <div class="navbar">
+    <span id="navClock" class="clock">--:--</span>
+    <span id="navGps" class="muted small">GPS …</span>
+    <span class="grow"></span>
+    <button id="btnSound" class="btn">🔊 Ton an</button>
+    <button id="btnRepeat" class="btn">Ansage</button>
+    <button id="btnReplan" class="btn">Neu planen</button>
+    <button id="btnNavEnd" class="btn primary">Beenden</button>
+  </div>
+  <div id="navBanner" class="banner hidden"></div>
+  <div class="navGrid">
+    <div class="navMapWrap">
+      <div id="navMap" class="map"></div>
+      <div id="instr" class="instr hidden"></div>
+      <div class="mapBtns"><button id="btnFollow" class="btn on">⬆ Folgen</button><button id="btnOverview" class="btn">Gesamt</button></div>
+    </div>
+    <div class="navSide">
+      <div id="nextStop" class="tile"></div>
+      <div class="tiles">
+        <div class="tile"><div class="lbl">Tempo</div><div class="val" id="tSpeed">–</div><div class="small muted">km/h</div></div>
+        <div class="tile"><div class="lbl">Akku</div><div class="val" id="tSoc">–</div><div class="small" id="tBat"></div></div>
+      </div>
+      <div id="destTile" class="tile"></div>
+      <div id="trafficTile" class="tile"></div>
+    </div>
+  </div>
+  <section class="card dark">
+    <h2 class="up">Schnelllader mit Belegung</h2>
+    <div class="row">
+      <button class="btn on" data-near="here">Hier · 25 km</button>
+      <button class="btn" data-near="dest">Am Ziel · 20 km</button>
+      <span class="grow"></span>
+      <label class="small">laden auf <select id="nearTarget"><option>70</option><option selected>80</option><option>90</option><option>100</option></select> %</label>
+    </div>
+    <div id="nearList" class="list"></div>
+  </section>
+</main>
+
+<!-- ================= VERBRAUCH ================= -->
+<main id="view-stats" class="view">
+  <section class="card">
+    <h2>Statistik</h2>
+    <div class="row pills" id="statRange">
+      <button data-r="today" class="on">Heute</button><button data-r="yesterday">Gestern</button><button data-r="week">Woche</button><button data-r="month">Monat</button><button data-r="year">Jahr</button><button data-r="all">Alles</button>
+    </div>
+    <div id="statLabel" class="small muted"></div>
+    <div id="statTiles" class="statTiles"></div>
+  </section>
+  <section class="card">
+    <h2>Dein persönlicher Faktor</h2>
+    <div id="factorBox"></div>
+    <p class="small muted">Der Faktor vergleicht deinen echten Verbrauch (vom OBD gemessen) mit dem Rechenmodell. 1,10 heißt: du brauchst 10 % mehr als das Modell. Je mehr Fahrten, desto genauer plant die App.</p>
+  </section>
+  <section class="card">
+    <h2>Fahrten</h2>
+    <p class="small muted">Werden automatisch erfasst, solange die App offen und der Adapter verbunden ist: Start ab 5 km/h, Ende nach 5 min Stillstand oder beim Laden.</p>
+    <div id="tripList" class="list"></div>
+    <details class="mt"><summary>Fahrt von Hand eintragen</summary>
+      <div class="grid3 mt">
+        <div><label>Datum</label><input id="mDate" type="date"></div>
+        <div><label>Strecke km</label><input id="mKm" type="number" step="0.1"></div>
+        <div><label>Verbraucht kWh</label><input id="mKWh" type="number" step="0.1"></div>
+        <div><label>Ø Tempo km/h</label><input id="mSpeed" type="number"></div>
+        <div><label>Außentemp. °C</label><input id="mTemp" type="number"></div>
+        <div><label>Notiz</label><input id="mNote" placeholder="z. B. A1 Richtung Sibiu, Regen"></div>
+      </div>
+      <button id="btnAddTrip" class="btn primary mt">Fahrt speichern</button>
+    </details>
+  </section>
+  <section class="card">
+    <h2>Ladevorgänge</h2>
+    <div id="chargeList" class="list"></div>
+  </section>
+</main>
+
+<!-- ================= EINSTELLUNGEN ================= -->
+<main id="view-settings" class="view">
+  <section class="card">
+    <h2>OBD-Adapter (iCar Pro 2S)</h2>
+    <p class="small muted">Der Browser des G6 liest den Adapter direkt per Bluetooth: Ladestand, Akkutemperatur, Spannung, Strom, Tempo, Kilometerstand und Ladestatus.</p>
+    <div class="row"><button id="btnObdConnect" class="btn primary">Verbinden</button><button id="btnObdDisconnect" class="btn">Trennen</button><label class="check"><input id="inObdAuto" type="checkbox"> beim Öffnen automatisch verbinden</label></div>
+    <div id="obdLive" class="obdLive mt"></div>
+  </section>
+  <section class="card">
+    <h2>TomTom: Karte, Verkehr, Ladesäulen</h2>
+    <p class="small muted">Kostenloser Schlüssel von developer.tomtom.com. Er bleibt nur in diesem Browser gespeichert und landet nie auf GitHub.</p>
+    <label>TomTom API Key</label>
+    <div class="row"><input id="inKey" type="password" class="grow" autocomplete="off"><button id="btnKeySave" class="btn primary">Speichern und testen</button><button id="btnKeyDel" class="btn">Entfernen</button></div>
+    <div id="keyStatus" class="small mt"></div>
+  </section>
+  <section class="card">
+    <h2>Ladeanbieter und Tarife</h2>
+    <p class="small muted">Preise in Cent je kWh. Damit rechnet der Planer die Kosten jedes Stopps. ★ = bevorzugt, Haken = wird genutzt. Blockiergebühr ab der angegebenen Minute je Minute (0 = keine).</p>
+    <table class="tbl" id="tariffTbl"></table>
+    <div class="grid3 mt">
+      <div><label>Ladeverluste %</label><input id="inLoss" type="number"></div>
+      <div><label>Zuhause / AC ct/kWh</label><input id="inHome" type="number"></div>
+    </div>
+  </section>
+  <section class="card">
+    <h2 id="vehTitle">Fahrzeug</h2>
+    <p class="small muted">Startwerte für den XPENG G6 AWD Performance (2025). Der persönliche Faktor aus deinen Fahrten gleicht den Rest aus.</p>
+    <div class="grid3" id="vehForm"></div>
+    <label>Ladekurve (Ladestand % : kW, durch Komma getrennt)</label>
+    <input id="inCurve">
+    <div class="row mt"><label class="check"><input id="inUseFactor" type="checkbox"> Persönlichen Faktor aus „Mein Verbrauch“ verwenden</label><button id="btnVehReset" class="btn">Auf Startwerte zurücksetzen</button></div>
+  </section>
+  <section class="card">
+    <h2>Dienste und Daten</h2>
+    <div class="row"><button id="btnCheck" class="btn">Alle Dienste prüfen</button><button id="btnExport" class="btn">Daten sichern</button><label class="btn">Daten laden<input id="inImport" type="file" accept=".json" hidden></label></div>
+    <div id="checkOut" class="small mt"></div>
+    <table class="tbl mt" id="countTbl"></table>
+  </section>
+  <section class="card">
+    <h2>Was ist neu</h2>
+    <div id="news" class="small"></div>
+  </section>
+</main>
+
+<div id="toast" class="toast hidden"></div>
+<script src="vendor/leaflet/leaflet.js"></script>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

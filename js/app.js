@@ -1,0 +1,498 @@
+import { S, save, PROVIDERS, providerOf, tariffOf, personalFactor, DEFAULTS } from './store.js';
+import * as TT from './tomtom.js';
+import { planFull, socProfile, chargeMinutes, stopCost } from './planner.js';
+import { obd } from './obd.js';
+import { Nav } from './nav.js';
+import { Stats } from './stats.js';
+
+export const VERSION = '0.1';
+const NEWS = [
+  ['0.1', ['Erste Version für den XPENG G6: Planen mit Ladestopps, TomTom-Verkehr und -Belegung, OBD direkt im Auto-Browser (iCar Pro 2S), Navigation mit Neuplanung, Verbrauchsstatistik mit persönlichem Faktor']],
+];
+
+import { $, $$, esc, fmtTime, fmtDur, fmtNum, eur, toast, gmaps } from './util.js';
+export { $, $$, esc, fmtTime, fmtDur, fmtNum, eur, toast, gmaps };
+
+// ---------------- Zustand ----------------
+export const app = {
+  start: null, dest: null, vias: [], routes: [], plans: [], sel: 0, fixed: [], avoid: new Set(),
+  gps: null, startSoc: null, tempC: null, lastOpt: null,
+};
+const LAST = 'g6rp.obdLast';
+export function lastCar() { try { return JSON.parse(localStorage.getItem(LAST) || 'null'); } catch { return null; } }
+
+// ---------------- Tabs ----------------
+export function showView(v) {
+  $$('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.view === v));
+  $$('.view').forEach(x => x.classList.toggle('on', x.id === 'view-' + v));
+  if (v === 'plan') setTimeout(() => map.invalidateSize(), 50);
+  if (v === 'nav') nav.show();
+  if (v === 'stats') stats.render();
+  if (v === 'settings') renderSettings();
+}
+$$('.tabs button').forEach(b => b.onclick = () => showView(b.dataset.view));
+document.addEventListener('click', e => { const g = e.target.closest('[data-goto]'); if (g) { e.preventDefault(); showView(g.dataset.goto); } });
+
+// ---------------- Karte ----------------
+const dark = () => document.documentElement.dataset.theme !== 'light';
+export const map = L.map('map', { zoomControl: true }).setView([45.9, 24.9], 6);
+let baseLayer = L.tileLayer(TT.tileUrl(dark()), { maxZoom: 19, attribution: TT.hasKey() ? '© TomTom' : '© OpenStreetMap' }).addTo(map);
+export function refreshTiles() {
+  map.removeLayer(baseLayer);
+  baseLayer = L.tileLayer(TT.tileUrl(dark()), { maxZoom: 19, attribution: TT.hasKey() ? '© TomTom' : '© OpenStreetMap' }).addTo(map);
+  nav.refreshTiles();
+}
+const layers = L.layerGroup().addTo(map);
+map.on('click', async e => {
+  const p = { lat: e.latlng.lat, lon: e.latlng.lng };
+  const pop = L.popup().setLatLng(e.latlng).setContent('<div>Adresse wird gesucht …</div>').openOn(map);
+  let name = `${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}`;
+  try { name = await TT.reverse(p); } catch {}
+  p.name = name;
+  const div = document.createElement('div');
+  div.innerHTML = `<b>${esc(name)}</b><div class="popBtns"><button data-a="dest">Als Ziel</button><button data-a="via">Als Zwischenziel</button><button data-a="start">Als Start</button></div>`;
+  div.onclick = ev => {
+    const a = ev.target.dataset.a; if (!a) return;
+    if (a === 'dest') setDest(p); else if (a === 'start') setStart(p); else addVia(p);
+    map.closePopup();
+    if (app.routes.length) plan();
+  };
+  pop.setContent(div);
+});
+function pinIcon(txt, color) { return L.divIcon({ className: '', html: `<div class="pin" style="background:${color}">${txt}</div>`, iconSize: [30, 30], iconAnchor: [15, 15] }); }
+
+// ---------------- Eingaben ----------------
+function autocomplete(input, onPick) {
+  const list = input.parentElement.querySelector('.acList');
+  let timer, items = [], sel = -1;
+  const close = () => { list.classList.remove('on'); sel = -1; };
+  input.addEventListener('input', () => {
+    clearTimeout(timer);
+    input._p = null;
+    timer = setTimeout(async () => {
+      try { items = await TT.search(input.value.trim(), app.gps); } catch (e) { items = []; }
+      list.innerHTML = items.map((r, i) => `<div data-i="${i}">${esc(r.name)}</div>`).join('');
+      list.classList.toggle('on', items.length > 0);
+    }, 280);
+  });
+  input.addEventListener('keydown', e => {
+    if (!list.classList.contains('on')) return;
+    if (e.key === 'ArrowDown') { sel = Math.min(items.length - 1, sel + 1); }
+    else if (e.key === 'ArrowUp') { sel = Math.max(0, sel - 1); }
+    else if (e.key === 'Enter') { e.preventDefault(); if (items[Math.max(0, sel)]) { onPick(items[Math.max(0, sel)]); close(); } return; }
+    else return;
+    [...list.children].forEach((d, i) => d.classList.toggle('sel', i === sel));
+  });
+  list.addEventListener('mousedown', e => { const d = e.target.closest('[data-i]'); if (d) { onPick(items[+d.dataset.i]); close(); } });
+  input.addEventListener('blur', () => setTimeout(close, 200));
+}
+function setStart(p) { app.start = p; $('#inStart').value = p ? p.name : ''; drawMarkers(); }
+function setDest(p) {
+  app.dest = p; $('#inDest').value = p ? p.name : ''; drawMarkers();
+  if (p) { S.recent = [p, ...S.recent.filter(r => r.name !== p.name)].slice(0, 12); save(); fillLists(); }
+}
+export function addVia(p = null) { app.vias.push(p); renderVias(); drawMarkers(); }
+function renderVias() {
+  const box = $('#vias'); box.innerHTML = '';
+  app.vias.forEach((v, i) => {
+    const wrap = document.createElement('div');
+    wrap.innerHTML = `<label>Zwischenziel ${i + 1}</label><div class="row"><div class="ac grow"><input placeholder="Zwischenziel" value="${esc(v?.name || '')}" autocomplete="off"><div class="acList"></div></div><button class="btn icon" title="nach oben">↑</button><button class="btn icon">✕</button></div>`;
+    const [up, del] = wrap.querySelectorAll('.btn');
+    autocomplete(wrap.querySelector('input'), p => { app.vias[i] = p; wrap.querySelector('input').value = p.name; drawMarkers(); });
+    del.onclick = () => { app.vias.splice(i, 1); renderVias(); drawMarkers(); };
+    up.onclick = () => { if (i > 0) { [app.vias[i - 1], app.vias[i]] = [app.vias[i], app.vias[i - 1]]; renderVias(); } };
+    box.appendChild(wrap);
+  });
+}
+function fillLists() {
+  $('#selFav').innerHTML = `<option value="">★ Favoriten (${S.favorites.length})</option>` + S.favorites.map((f, i) => `<option value="${i}">${esc(f.name)}</option>`).join('');
+  $('#selRecent').innerHTML = `<option value="">🕘 Zuletzt (${S.recent.length})</option>` + S.recent.map((f, i) => `<option value="${i}">${esc(f.name)}</option>`).join('');
+}
+autocomplete($('#inStart'), setStart);
+autocomplete($('#inDest'), setDest);
+$$('[data-clear]').forEach(b => b.onclick = () => { if (b.dataset.clear === 'inStart') setStart(null); else setDest(null); });
+$('#btnVia').onclick = () => addVia();
+$('#btnSwap').onclick = () => { const s = app.start, d = app.dest; setStart(d); app.dest = s; $('#inDest').value = s?.name || ''; drawMarkers(); };
+$('#selFav').onchange = e => { const f = S.favorites[e.target.value]; if (f) setDest(f); e.target.value = ''; };
+$('#selRecent').onchange = e => { const f = S.recent[e.target.value]; if (f) setDest(f); e.target.value = ''; };
+$('#btnFav').onclick = () => {
+  if (!app.dest) return toast('Erst ein Ziel wählen.');
+  const name = prompt('Name für den Favoriten:', app.dest.name.split(',')[0]);
+  if (!name) return;
+  S.favorites.push({ ...app.dest, name }); save(); fillLists(); toast('Favorit gespeichert');
+};
+$('#btnHere').onclick = async () => {
+  const p = await gpsOnce(); if (!p) return toast('Kein GPS.');
+  let name = 'Mein Standort'; try { name = await TT.reverse(p); } catch {}
+  setStart({ ...p, name });
+};
+
+// Plan-Einstellungen
+const bind = [['#inDestSoc', 'destSoc'], ['#inReserve', 'reserve'], ['#inMaxSpeed', 'maxSpeed'], ['#inRouteType', 'routeType'], ['#inMinKW', 'minKW'], ['#inPrefKW', 'prefKW'], ['#inDetour', 'maxDetourKm'], ['#inMinFree', 'minFree'], ['#inChargeTo', 'chargeTo']];
+for (const [sel, k] of bind) {
+  const el = $(sel); el.value = S.plan[k];
+  el.onchange = () => { S.plan[k] = el.type === 'number' || /^\d+$/.test(el.value) ? +el.value : el.value; save(); };
+}
+$('#inTolls').checked = S.plan.avoidTolls; $('#inTolls').onchange = e => { S.plan.avoidTolls = e.target.checked; save(); };
+$('#inOnlyFavs').checked = S.plan.onlyFavs; $('#inOnlyFavs').onchange = e => { S.plan.onlyFavs = e.target.checked; save(); };
+function renderProvChips() {
+  $('#provChips').innerHTML = PROVIDERS.map(p => {
+    const s = S.providers[p.id];
+    return `<span class="pchip ${s.on ? '' : 'off'}" data-p="${p.id}"><span class="sw" style="background:${p.color}"></span>${esc(p.name)}<span class="star ${s.fav ? 'on' : ''}" data-star="${p.id}">${s.fav ? '★' : '☆'}</span></span>`;
+  }).join('');
+}
+$('#provChips').onclick = e => {
+  const st = e.target.closest('[data-star]');
+  if (st) { const s = S.providers[st.dataset.star]; s.fav = !s.fav; if (s.fav) s.on = true; save(); renderProvChips(); return; }
+  const c = e.target.closest('[data-p]'); if (!c) return;
+  const s = S.providers[c.dataset.p]; s.on = !s.on; save(); renderProvChips();
+};
+function nowLocal() { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); }
+$('#inDepart').value = nowLocal();
+
+// Akku vom Auto
+export function updateCarInfo() {
+  const c = obd.connected ? { ...obd.data, t: obd.lastUpdate } : lastCar();
+  if (!c || c.soc == null) { $('#carInfo').textContent = 'Kein Wert vom Auto – OBD oben verbinden oder Akku von Hand eintragen.'; return; }
+  const ago = Math.round((Date.now() - c.t) / 60000);
+  $('#carInfo').innerHTML = `Vom Auto: <b>${fmtNum(c.soc)} %</b> (${ago < 1 ? 'gerade' : 'vor ' + ago + ' min'})` + (c.odo ? ` · ${c.odo.toLocaleString('de-DE')} km` : '') + (c.batTMax != null ? ` · Akku ${fmtNum(c.batTMax, 0)} °C` : '');
+  if ($('#inSoc')._auto !== false) $('#inSoc').value = Math.round(c.soc);
+}
+$('#btnSocAuto').onclick = () => { $('#inSoc')._auto = true; updateCarInfo(); };
+$('#inSoc').oninput = () => { $('#inSoc')._auto = false; };
+
+// ---------------- GPS ----------------
+export function gpsOnce() {
+  return new Promise(res => {
+    if (!navigator.geolocation) return res(null);
+    navigator.geolocation.getCurrentPosition(p => { app.gps = { lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy, heading: p.coords.heading }; res(app.gps); }, () => res(app.gps), { enableHighAccuracy: true, timeout: 10000, maximumAge: 20000 });
+  });
+}
+
+// ---------------- Planen ----------------
+function drawMarkers() {
+  layers.clearLayers();
+  const pts = [];
+  const s = app.start || app.gps;
+  if (s) { L.marker([s.lat, s.lon], { icon: pinIcon('A', '#3e8a82') }).addTo(layers); pts.push([s.lat, s.lon]); }
+  app.vias.filter(Boolean).forEach((v, i) => { L.marker([v.lat, v.lon], { icon: pinIcon(i + 1, '#7a6a3a') }).addTo(layers); pts.push([v.lat, v.lon]); });
+  if (app.dest) { L.marker([app.dest.lat, app.dest.lon], { icon: pinIcon('🏁', '#222') }).addTo(layers); pts.push([app.dest.lat, app.dest.lon]); }
+  if (!app.routes.length && pts.length) pts.length > 1 ? map.fitBounds(pts, { padding: [40, 40] }) : map.setView(pts[0], 11);
+}
+function status(msg, cls = 'muted') { $('#planStatus').className = 'small mt ' + cls; $('#planStatus').innerHTML = msg; }
+
+export async function plan(opts = {}) {
+  if (!app.dest) return toast('Bitte ein Ziel wählen.');
+  $('#btnPlan').disabled = true;
+  try {
+    status('Standort und Wetter …');
+    const start = app.start || (await gpsOnce()) || lastCar()?.pos;
+    if (!start) throw new Error('Kein Startpunkt (GPS aus?). Bitte Start eintragen.');
+    const locs = [start, ...app.vias.filter(Boolean), app.dest];
+    const socIn = +$('#inSoc').value;
+    if (!socIn) throw new Error('Bitte Akku bei Start eintragen oder OBD verbinden.');
+    app.startSoc = socIn;
+    const [w1, w2] = await Promise.all([TT.temperatureAt(start), TT.temperatureAt(app.dest)]);
+    app.tempC = [w1?.t, w2?.t].filter(x => x != null).reduce((a, b, _, arr) => a + b / arr.length, 0) || 15;
+    const factor = S.useFactor ? personalFactor() : 1;
+    const dep = new Date($('#inDepart').value);
+    const departAt = dep > new Date(Date.now() + 5 * 60000) ? dep.toISOString().slice(0, 19) : null;
+    const ropt = { routeType: S.plan.routeType, maxSpeed: S.plan.maxSpeed, avoidTolls: S.plan.avoidTolls, tempC: app.tempC, factor, departAt, alternatives: opts.keepRoutes ? 0 : 2 };
+    if (!opts.keepRoutes) {
+      status('Routen werden berechnet' + (TT.hasKey() ? ' (TomTom, mit Verkehr)' : ' (OpenStreetMap)') + ' …');
+      app.routes = await TT.route(locs, ropt);
+      app.fixed = app.routes.map(() => []);
+      app.plans = [];
+      if (!opts.keepAvoid) app.avoid = new Set();
+    }
+    app.locs = locs;
+    const departTime = departAt ? dep.getTime() : Date.now();
+    app.lastOpt = { ...ropt, startSoc: socIn, departTime };
+    const idxs = opts.only != null ? [opts.only] : app.routes.map((_, i) => i);
+    for (const i of idxs) {
+      status(`Ladestopps für Route ${'ABC'[i]} …`);
+      app.plans[i] = await planFull(app.routes[i], locs, { ...app.lastOpt, fixed: app.fixed[i], avoid: app.avoid, chargers: opts.reuse ? app.plans[i]?.chargers : null });
+    }
+    if (opts.only == null) app.sel = bestIndex();
+    const n = app.plans.reduce((a, p) => a + (p?.chargers?.length || 0), 0);
+    status(`Fertig: ${n} Lader entlang der Strecken gefunden${TT.hasKey() ? ', Belegung live von TomTom' : ' (OpenStreetMap, ohne Belegung)'}. Fahrzeiten ${TT.hasKey() ? 'inkl. aktuellem Verkehr' : 'ohne Verkehr'} · ${fmtNum(app.tempC, 0)} °C · Faktor ${fmtNum(factor, 2)}.`);
+    renderAll();
+  } catch (e) {
+    console.error(e); status('Fehler: ' + esc(e.message), 'bad');
+  } finally { $('#btnPlan').disabled = false; }
+}
+function bestIndex() { let b = 0; app.plans.forEach((p, i) => { if (p && (!app.plans[b] || p.totalSec < app.plans[b].totalSec)) b = i; }); return b; }
+
+$('#btnPlan').onclick = () => plan();
+$('#btnClear').onclick = () => {
+  app.routes = []; app.plans = []; app.vias = []; renderVias(); setDest(null);
+  $('#routeCards').innerHTML = ''; $('#schedule').classList.add('hidden'); $('#chartCard').classList.add('hidden'); status('');
+  drawMarkers();
+};
+
+// ---------------- Darstellung ----------------
+const RCOL = ['#4c8dff', '#9aa0a6', '#9aa0a6'];
+function renderAll() { renderCards(); renderMap(); renderChart(); renderSchedule(); }
+function renderCards() {
+  $('#routeCards').innerHTML = app.plans.map((p, i) => {
+    if (!p) return '';
+    const fastest = i === bestIndex();
+    return `<div class="rcard ${i === app.sel ? 'sel' : ''}" data-i="${i}">
+      <div class="head"><b>Route ${'ABC'[i]}</b>${fastest ? '<span class="badge">Schnellste</span>' : ''}</div>
+      <div class="big">${fmtDur(p.totalSec)}</div>
+      <div class="kv">
+        <span>Strecke</span><span>${fmtNum(p.km, 0)} km</span>
+        <span>Fahrzeit</span><span>${fmtDur(p.driveSec)}</span>
+        <span>Verbrauch</span><span>${fmtNum(p.kWh)} kWh · ${fmtNum(p.kWh / p.km * 100)}/100</span>
+        <span>Verkehr</span><span>${p.delaySec > 60 ? '+' + fmtDur(p.delaySec) + ' Stau' : 'frei'}</span>
+        <span>Ladestopps</span><span>${p.stops.length} · ${fmtDur(p.chargeMin * 60)}</span>
+        <span>Ladekosten</span><span>${p.cost ? eur(p.cost) : '–'}</span>
+        <span>Ankunft</span><span>${fmtTime(p.arrival)} · ${Math.round(p.arriveSoc)} %</span>
+      </div>
+      ${p.feasible ? '' : '<div class="warnbox">Nicht durchplanbar – siehe Hinweise</div>'}
+    </div>`;
+  }).join('');
+  $$('#routeCards .rcard').forEach(c => c.onclick = () => { app.sel = +c.dataset.i; renderAll(); });
+}
+function renderMap() {
+  drawMarkers();
+  const bounds = [];
+  app.plans.forEach((p, i) => {
+    if (!p || i === app.sel) return;
+    L.polyline((p.rt2 || p.rt).points.map(q => [q.lat, q.lon]), { color: '#8a9099', weight: 5, opacity: .6 }).addTo(layers).on('click', () => { app.sel = i; renderAll(); });
+  });
+  const p = app.plans[app.sel]; if (!p) return;
+  const pts = (p.rt2 || p.rt).points.map(q => [q.lat, q.lon]);
+  L.polyline(pts, { color: '#1b3a66', weight: 9, opacity: .9 }).addTo(layers);
+  L.polyline(pts, { color: '#4c8dff', weight: 6 }).addTo(layers);
+  // Stau-Abschnitte
+  for (const t of (p.rt2 || p.rt).traffic || []) {
+    if (t.sec < 60) continue;
+    L.polyline((p.rt2 || p.rt).points.slice(t.from, t.to + 1).map(q => [q.lat, q.lon]), { color: t.sec > 600 ? '#e8463a' : '#e8b84f', weight: 7 }).addTo(layers).bindTooltip(`+${fmtDur(t.sec)}`);
+  }
+  // alle Lader klein, gewählte Stopps groß
+  const chosen = new Set(p.stops.map(s => s.c.id));
+  for (const c of p.chargers) {
+    if (chosen.has(c.id)) continue;
+    L.marker([c.lat, c.lon], { icon: L.divIcon({ className: '', html: `<div class="cdot" style="background:${c.prov.color}"></div>`, iconSize: [14, 14], iconAnchor: [7, 7] }) })
+      .addTo(layers).bindPopup(() => chargerPopup(c, p));
+  }
+  p.stops.forEach((s, i) => L.marker([s.c.lat, s.c.lon], { icon: pinIcon(i + 1, s.c.prov.color), zIndexOffset: 1000 }).addTo(layers).bindPopup(() => chargerPopup(s.c, p, i)));
+  bounds.push(...pts);
+  map.fitBounds(bounds, { padding: [30, 30] });
+}
+function chargerPopup(c, p, stopIdx) {
+  const div = document.createElement('div');
+  const a = c.avail;
+  div.innerHTML = `<b>${esc(c.name)}</b><br><span style="color:#666">${esc(c.address)}</span><br>${esc(c.prov.name)} · ${Math.round(c.maxKW)} kW · km ${fmtNum(c.offM / 1000, 0)}${c.detourM ? ' · Umweg ' + fmtNum(c.detourM / 1000) + ' km' : ''}` +
+    (a?.known ? `<br><b style="color:${a.avail ? '#1a8a4a' : '#c33'}">${a.avail} von ${a.total} frei</b>` : '') +
+    `<div class="popBtns">${stopIdx == null ? '<button data-a="use">Als Ladestopp nehmen</button>' : '<button data-a="avoid">Diesen Stopp meiden</button>'}<button data-a="g">Google Maps</button></div>`;
+  div.onclick = e => {
+    const act = e.target.dataset.a; if (!act) return;
+    if (act === 'g') window.open(gmaps(c), '_blank');
+    if (act === 'use') useCharger(c);
+    if (act === 'avoid') avoidStop(stopIdx);
+    map.closePopup();
+  };
+  return div;
+}
+// Stopp tauschen: alle Stopps vor dem neuen Lader bleiben, ab da wird neu geplant
+export async function useCharger(c) {
+  const p = app.plans[app.sel];
+  const keep = p.stops.filter(s => s.c.offM < c.offM).map(s => ({ id: s.c.id, target: s.target }));
+  app.fixed[app.sel] = [...keep, { id: c.id }];
+  await plan({ keepRoutes: true, only: app.sel, reuse: true });
+}
+async function avoidStop(i) {
+  const p = app.plans[app.sel];
+  app.avoid.add(p.stops[i].c.id);
+  app.fixed[app.sel] = p.stops.slice(0, i).map(s => ({ id: s.c.id, target: s.target }));
+  await plan({ keepRoutes: true, only: app.sel, reuse: true });
+}
+async function setTarget(i, target) {
+  const p = app.plans[app.sel];
+  app.fixed[app.sel] = p.stops.slice(0, i + 1).map((s, k) => ({ id: s.c.id, target: k === i ? target : s.target }));
+  await plan({ keepRoutes: true, only: app.sel, reuse: true });
+}
+
+function renderChart() {
+  const p = app.plans[app.sel]; if (!p) return;
+  $('#chartCard').classList.remove('hidden');
+  const prof = socProfile(p, app.startSoc);
+  const W = 900, H = 220, pl = 44, pr = 10, pt = 14, pb = 26, maxKm = p.cum.d[p.cum.d.length - 1] / 1000;
+  const x = km => pl + km / maxKm * (W - pl - pr), y = s => pt + (100 - s) / 100 * (H - pt - pb);
+  let path = prof.map((q, i) => `${i ? 'L' : 'M'}${x(q.km).toFixed(1)},${y(Math.max(-5, q.soc)).toFixed(1)}`).join('');
+  let grid = [0, 25, 50, 75, 100].map(s => `<line x1="${pl}" x2="${W - pr}" y1="${y(s)}" y2="${y(s)}" stroke="currentColor" opacity=".15"/><text x="${pl - 6}" y="${y(s) + 4}" text-anchor="end" font-size="12" fill="currentColor" opacity=".6">${s}%</text>`).join('');
+  for (let k = 0; k <= maxKm; k += maxKm > 600 ? 200 : 100) grid += `<text x="${x(k)}" y="${H - 6}" text-anchor="middle" font-size="12" fill="currentColor" opacity=".6">${k} km</text>`;
+  const res = `<line x1="${pl}" x2="${W - pr}" y1="${y(S.plan.reserve)}" y2="${y(S.plan.reserve)}" stroke="#e8463a" stroke-dasharray="6 5"/>`;
+  const marks = prof.filter(q => q.stop).map(q => `<circle cx="${x(q.km)}" cy="${y(q.soc)}" r="11" fill="#4c8dff"/><text x="${x(q.km)}" y="${y(q.soc) + 4}" text-anchor="middle" font-size="12" font-weight="700" fill="#fff">${q.stop}</text>`).join('');
+  $('#chart').innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${grid}${res}<path d="${path}" fill="none" stroke="#5fc4b8" stroke-width="3"/>${marks}</svg>`;
+}
+
+export function slotsHTML(a) {
+  if (!a) return '<div class="small muted">Belegung: keine Live-Daten für diese Station</div>';
+  if (!a.known) return '<div class="small muted">Belegung: Betreiber meldet keinen Status</div>';
+  const slots = [];
+  for (const q of a.per.length ? a.per : [{ kw: '', avail: a.avail, occ: a.occ, oos: a.oos, unk: a.unk }]) {
+    for (let i = 0; i < q.avail; i++) slots.push(`<span class="slot">frei${q.kw ? ' ' + Math.round(q.kw) : ''}</span>`);
+    for (let i = 0; i < q.occ; i++) slots.push(`<span class="slot occ">belegt</span>`);
+    for (let i = 0; i < q.oos; i++) slots.push(`<span class="slot oos">gestört</span>`);
+    for (let i = 0; i < q.unk; i++) slots.push(`<span class="slot unk">?</span>`);
+  }
+  const col = a.avail >= S.plan.minFree ? 'ok' : a.avail ? 'warn' : 'bad';
+  return `<div class="${col}"><b>Jetzt ${a.avail} von ${a.total} Ladepunkten frei</b>${a.oos ? ` · ${a.oos} gestört` : ''}</div><div class="slots">${slots.join('')}</div><div class="small muted">Quelle: TomTom · abgerufen ${fmtTime(a.at)}</div>`;
+}
+function preheatHint(s) {
+  const bat = lastCar()?.batTMax;
+  if ((bat != null && bat >= 25) || (app.tempC ?? 15) > 20) return '';
+  const on = s.eta - 25 * 60000;
+  return `<div class="small">❄ Akku vorwärmen: um <b>${fmtTime(on)}</b> einschalten (ca. 25 min vor Ankunft${bat != null ? ', Akku jetzt ' + Math.round(bat) + ' °C' : ''}) – dann lädt er von Anfang an schnell.</div>`;
+}
+function renderSchedule() {
+  const p = app.plans[app.sel]; const box = $('#schedule');
+  if (!p) { box.classList.add('hidden'); return; }
+  box.classList.remove('hidden');
+  const start = app.locs[0];
+  const route = (p.rt2 || p.rt);
+  let html = `<h2>Fahrplan</h2><div class="row"><button class="btn primary big" id="btnNavStart">🧭 Navigation starten</button>
+    <a class="btn" target="_blank" href="${gmapsRoute(p)}">In Google Maps öffnen</a></div>`;
+  html += p.warnings.map(w => `<div class="warnbox">${esc(w)}</div>`).join('');
+  html += `<div class="stop"><div class="t">${fmtTime(app.lastOpt.departTime)}</div><div><h3>${esc(start.name || 'Standort des Autos')}</h3><div class="small muted">Start mit ${app.startSoc} %</div></div></div>`;
+  p.stops.forEach((s, i) => {
+    const c = s.c, opts = [s.target, 60, 65, 70, 75, 80, 85, 90, 95, 100].filter((v, k, a) => a.indexOf(v) === k && v > s.arriveSoc).sort((a, b) => a - b);
+    html += `<div class="stop" data-s="${i}"><div class="t">${s.eta ? fmtTime(s.eta) : ''}</div><div>
+      <h3><span class="sw" style="background:${c.prov.color}"></span>${i + 1}. ${esc(c.name)}</h3>
+      <div class="small muted">${esc(c.address)}</div>
+      <div class="small">${esc(c.prov.name)} · ${Math.round(c.maxKW)} kW · km ${fmtNum(s.offKm, 0)}${c.connectors.length ? ' · ' + c.connectors.length + ' Anschlüsse' : ''}</div>
+      ${s.detourMin > 1 ? `<div class="small">↪ ${fmtNum((c.detourM || 0) / 1000)} km neben der Strecke – Umweg ca. ${Math.round(s.detourMin)} min (in der Zeit enthalten)</div>` : ''}
+      <div>Ankunft <b>${Math.round(s.arriveSoc)} %</b> → laden auf <select data-target="${i}">${opts.map(v => `<option ${v === s.target ? 'selected' : ''}>${v}</option>`).join('')}</select> % · ca. <b>${Math.round(s.min)} min</b></div>
+      <div class="small">${fmtNum(s.kWh)} kWh ≈ ${s.cost ? eur(s.cost) : '– (Tarif in den Einstellungen eintragen)'} · ${esc(c.prov.name)}-Tarif</div>
+      ${s.eta ? preheatHint(s) : ''}
+      <div class="avail" id="av${i}">${slotsHTML(c.avail)}</div>
+      ${s.eta && Date.now() < s.eta - 10 * 60000 ? `<div class="small muted">Momentaufnahme – bis zur Ankunft um ${fmtTime(s.eta)} kann sich das ändern.</div>` : ''}
+      <div class="acts"><button class="btn" data-refresh="${i}">Aktualisieren</button><button class="btn" data-alts="${i}">Ausweichlader (${s.alts.length})</button><a class="btn" target="_blank" href="${gmaps(c)}">Google Maps</a><button class="btn" data-avoid="${i}">Diesen Stopp meiden</button></div>
+      <div class="alts hidden" id="alts${i}">${s.alts.map(a => `<div class="alt"><div><b>${esc(a.name)}</b><div class="small muted">${esc(a.prov.name)} · ${Math.round(a.maxKW)} kW · km ${fmtNum(a.offM / 1000, 0)}${a.detourM ? ' · Umweg ' + fmtNum(a.detourM / 1000) + ' km' : ''}${a.avail?.known ? ` · <span class="${a.avail.avail ? 'ok' : 'bad'}">${a.avail.avail}/${a.avail.total} frei</span>` : ''}</div></div><button class="btn" data-use="${a.id}">Nehmen</button></div>`).join('') || '<div class="small muted">Keine anderen Lader in Reichweite.</div>'}</div>
+    </div></div>`;
+  });
+  html += `<div class="stop"><div class="t">${fmtTime(p.arrival)}</div><div><h3>🏁 ${esc(app.dest.name)}</h3><div class="small muted">Ankunft mit ${Math.round(p.arriveSoc)} %</div></div></div>`;
+  box.innerHTML = html;
+  $('#btnNavStart').onclick = () => { nav.start(); showView('nav'); };
+  box.querySelectorAll('[data-target]').forEach(el => el.onchange = () => setTarget(+el.dataset.target, +el.value));
+  box.querySelectorAll('[data-avoid]').forEach(el => el.onclick = () => avoidStop(+el.dataset.avoid));
+  box.querySelectorAll('[data-alts]').forEach(el => el.onclick = async () => {
+    const i = +el.dataset.alts, box2 = $('#alts' + i); box2.classList.toggle('hidden');
+    // Belegung der Ausweichlader nachladen
+    const s = p.stops[i]; let changed = false;
+    await Promise.allSettled(s.alts.filter(a => a.availId && !a.avail).map(async a => { a.avail = await TT.availability(a.availId); changed = true; }));
+    if (changed && !box2.classList.contains('hidden')) { renderSchedule(); $('#alts' + i).classList.remove('hidden'); }
+  });
+  box.querySelectorAll('[data-use]').forEach(el => el.onclick = () => useCharger(p.chargers.find(c => c.id === el.dataset.use)));
+  box.querySelectorAll('[data-refresh]').forEach(el => el.onclick = async () => {
+    const s = p.stops[+el.dataset.refresh];
+    if (!s.c.availId) return toast('Für diese Station gibt es keine Live-Belegung.');
+    try { s.c.avail = await TT.availability(s.c.availId, 0); $('#av' + el.dataset.refresh).innerHTML = slotsHTML(s.c.avail); } catch (e) { toast(e.message); }
+  });
+}
+function gmapsRoute(p) {
+  const o = app.locs[0], d = app.dest;
+  const wps = [...app.vias.filter(Boolean), ...p.stops.map(s => s.c)].sort((a, b) => (a.offM || 0) - (b.offM || 0)).map(w => `${w.lat},${w.lon}`).join('|');
+  return `https://www.google.com/maps/dir/?api=1&origin=${o.lat},${o.lon}&destination=${d.lat},${d.lon}${wps ? '&waypoints=' + encodeURIComponent(wps) : ''}&travelmode=driving`;
+}
+
+// ---------------- OBD-Anzeige ----------------
+function obdChip(level, text) { const c = $('#obdChip'); c.className = 'chip ' + (level || ''); $('#obdText').textContent = text; }
+$('#obdChip').onclick = () => obd.connected ? showView('settings') : obd.connect(true);
+obd.addEventListener('status', e => obdChip(e.detail.level === 'ok' ? 'ok' : e.detail.level === 'bad' ? 'bad' : 'warn', e.detail.msg.length > 28 ? e.detail.msg.slice(0, 28) + '…' : e.detail.msg));
+obd.addEventListener('data', e => {
+  const d = e.detail;
+  if (d.soc != null) obdChip('ok', `${fmtNum(d.soc)} %` + (d.batTMax != null ? ` · ${Math.round(d.batTMax)} °C` : ''));
+  const keep = { soc: d.soc, odo: d.odo, batTMax: d.batTMax, batTMin: d.batTMin, t: Date.now(), pos: app.gps };
+  try { localStorage.setItem(LAST, JSON.stringify(keep)); } catch {}
+  updateCarInfo(); renderObdLive();
+});
+function renderObdLive() {
+  const d = obd.data, el = $('#obdLive'); if (!el) return;
+  const f = (l, v, u = '') => `<div class="stat"><div class="lbl">${l}</div><div class="v">${v ?? '–'}<small> ${v != null ? u : ''}</small></div></div>`;
+  el.innerHTML = f('Ladestand', d.soc != null ? fmtNum(d.soc) : null, '%') + f('Akku max/min', d.batTMax != null ? `${d.batTMax}/${d.batTMin ?? '–'}` : null, '°C') +
+    f('Leistung', d.powerKW != null ? fmtNum(d.powerKW) : null, 'kW') + f('Tempo', d.speed != null ? Math.round(d.speed) : null, 'km/h') +
+    f('Spannung', d.hvV != null ? fmtNum(d.hvV, 0) : null, 'V') + f('Strom', d.hvA != null ? fmtNum(d.hvA) : null, 'A') +
+    f('Kilometerstand', d.odo != null ? d.odo.toLocaleString('de-DE') : null, 'km') + f('Akku-Gesundheit', d.soh != null ? fmtNum(d.soh) : null, '%');
+}
+
+// ---------------- Einstellungen ----------------
+const VEH = [['capacity', 'Nutzbare Akkukapazität (kWh)'], ['weight', 'Gewicht inkl. Insassen (kg)'], ['cwA', 'Luftwiderstand cw·A (m²)'], ['roll', 'Rollwiderstand'], ['eff', 'Antriebswirkungsgrad (0–1)'], ['recup', 'Rekuperation (0–1)'], ['base', 'Grundlast (kW)'], ['heat', 'Heizung je °C unter 20 °C (kW)'], ['maxKW', 'Max. Ladeleistung (kW)']];
+function renderSettings() {
+  $('#inKey').value = S.tomtomKey;
+  $('#inObdAuto').checked = S.obd.autoConnect;
+  $('#tariffTbl').innerHTML = `<tr><th></th><th>Anbieter</th><th>nutzen</th><th>★</th><th>ct/kWh</th><th>Blockier ct/min</th><th>ab Minute</th></tr>` + PROVIDERS.map(p => {
+    const s = S.providers[p.id];
+    return `<tr data-p="${p.id}"><td><span class="cdot" style="display:inline-block;background:${p.color}"></span></td><td>${esc(p.name)}</td><td><input type="checkbox" data-k="on" ${s.on ? 'checked' : ''}></td><td><input type="checkbox" data-k="fav" ${s.fav ? 'checked' : ''}></td><td><input type="number" step="0.1" data-k="ct" value="${s.ct}"></td><td><input type="number" step="0.1" data-k="block" value="${s.block}"></td><td><input type="number" data-k="from" value="${s.from}"></td></tr>`;
+  }).join('');
+  $('#tariffTbl').onchange = e => {
+    const tr = e.target.closest('tr'), k = e.target.dataset.k; if (!tr || !k) return;
+    S.providers[tr.dataset.p][k] = e.target.type === 'checkbox' ? e.target.checked : +e.target.value; save(); renderProvChips();
+  };
+  $('#inLoss').value = S.lossPct; $('#inLoss').onchange = e => { S.lossPct = +e.target.value; save(); };
+  $('#inHome').value = S.homeCt; $('#inHome').onchange = e => { S.homeCt = +e.target.value; save(); };
+  $('#vehTitle').textContent = 'Fahrzeug: ' + S.vehicle.name;
+  $('#vehForm').innerHTML = VEH.map(([k, l]) => `<div><label>${l}</label><input type="number" step="any" data-v="${k}" value="${S.vehicle[k]}"></div>`).join('');
+  $('#vehForm').onchange = e => { const k = e.target.dataset.v; if (k) { S.vehicle[k] = +e.target.value; save(); } };
+  $('#inCurve').value = S.vehicle.curve.map(([s, k]) => `${s}:${k}`).join(', ');
+  $('#inCurve').onchange = e => {
+    const c = e.target.value.split(',').map(x => x.split(':').map(Number)).filter(x => x.length === 2 && x.every(Number.isFinite)).sort((a, b) => a[0] - b[0]);
+    if (c.length >= 2) { S.vehicle.curve = c; save(); toast('Ladekurve gespeichert'); } else toast('Format: 10:400, 50:300, 80:150');
+  };
+  $('#inUseFactor').checked = S.useFactor; $('#inUseFactor').onchange = e => { S.useFactor = e.target.checked; save(); };
+  const c = TT.todayCounts();
+  $('#countTbl').innerHTML = '<tr><th>Dienst</th><th>Abfragen heute</th></tr>' + (Object.entries(c).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<tr><td>${esc(k)}</td><td>${v}</td></tr>`).join('') || '<tr><td colspan="2" class="muted">noch keine</td></tr>');
+  $('#news').innerHTML = NEWS.map(([v, l]) => `<b>v${v}</b><ul>${l.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`).join('');
+  renderObdLive();
+}
+$('#btnKeySave').onclick = async () => {
+  const k = $('#inKey').value.trim(); if (!k) return;
+  $('#keyStatus').textContent = 'Teste …';
+  try {
+    if (await TT.testKey(k)) { S.tomtomKey = k; save(); $('#keyStatus').innerHTML = '<span class="ok">✓ Schlüssel funktioniert. Karte, Verkehr und Belegung kommen jetzt von TomTom.</span>'; refreshTiles(); keyHint(); }
+    else $('#keyStatus').innerHTML = '<span class="bad">✗ TomTom lehnt den Schlüssel ab.</span>';
+  } catch (e) { $('#keyStatus').innerHTML = `<span class="bad">✗ ${esc(e.message)}</span>`; }
+};
+$('#btnKeyDel').onclick = () => { S.tomtomKey = ''; save(); $('#inKey').value = ''; refreshTiles(); keyHint(); };
+$('#btnObdConnect').onclick = () => obd.connect(true);
+$('#btnObdDisconnect').onclick = () => obd.disconnect();
+$('#inObdAuto').onchange = e => { S.obd.autoConnect = e.target.checked; save(); };
+$('#btnVehReset').onclick = () => { S.vehicle = structuredClone(DEFAULTS.vehicle); save(); renderSettings(); };
+$('#btnCheck').onclick = async () => {
+  const out = $('#checkOut'); out.innerHTML = 'Prüfe …';
+  const tests = [
+    ['TomTom', async () => TT.hasKey() ? (await TT.testKey(S.tomtomKey) ? 'ok' : 'Schlüssel abgelehnt') : 'kein Schlüssel'],
+    ['Open-Meteo (Wetter)', async () => (await TT.temperatureAt({ lat: 44.43, lon: 26.1 })) ? 'ok' : 'keine Antwort'],
+    ['Photon (Adresssuche ohne TomTom)', async () => (await fetch('https://photon.komoot.io/api/?q=Sibiu&limit=1')).ok ? 'ok' : 'Fehler'],
+    ['OSRM (Routen ohne TomTom)', async () => (await fetch('https://router.project-osrm.org/route/v1/driving/26.1,44.43;24.15,45.79?overview=false')).ok ? 'ok' : 'Fehler'],
+    ['OBD-Adapter', async () => obd.connected ? 'verbunden' : (obd.supported ? 'nicht verbunden' : 'Bluetooth fehlt')],
+  ];
+  const lines = [];
+  for (const [n, f] of tests) { let r; try { r = await f(); } catch (e) { r = e.message; } lines.push(`<div>${/^ok|verbunden$/.test(r) ? '✓' : '•'} <b>${n}</b>: ${esc(r)}</div>`); out.innerHTML = lines.join(''); }
+};
+$('#btnExport').onclick = () => {
+  const data = { ...S, tomtomKey: undefined };
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' }));
+  a.download = `g6-routenplaner-${new Date().toISOString().slice(0, 10)}.json`; a.click();
+};
+$('#inImport').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try { const d = JSON.parse(await f.text()); for (const k of ['trips', 'charges', 'favorites', 'providers', 'vehicle', 'plan']) if (d[k]) S[k] = d[k]; save(); toast('Daten geladen'); renderSettings(); }
+  catch { toast('Datei nicht lesbar'); }
+};
+function keyHint() { $('#keyHint').classList.toggle('hidden', TT.hasKey()); }
+
+// ---------------- Start ----------------
+export const nav = new Nav(app);
+export const stats = new Stats();
+$('#ver').textContent = 'v' + VERSION;
+renderProvChips(); fillLists(); keyHint(); updateCarInfo();
+gpsOnce().then(drawMarkers);
+if (S.obd.autoConnect && obd.supported) obd.connect(false);
+// Bildschirm wach halten, solange die App offen ist
+let wake; async function keepAwake() { try { wake = await navigator.wakeLock?.request('screen'); } catch {} }
+keepAwake(); document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && keepAwake());
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
