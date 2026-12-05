@@ -63,40 +63,42 @@ export async function loadChargers(rt, cum, minKW) {
   for (let i = 1; i < rt.points.length; i++) {
     if (cum.d[i] - cum.d[start] >= segM || i === rt.points.length - 1) { segs.push([start, i]); start = i; }
   }
-  const out = new Map(), errs = [];
-  const results = await Promise.allSettled(segs.map(([a, b]) => chargersAlong(rt.points.slice(a, b + 1), { minKW, highKW: S.plan.minKW, maxDetourKm: S.plan.maxDetourKm })));
-  const thinSegs = [];
-  results.forEach((r, k) => {
-    if (r.status === 'fulfilled') r.value.forEach(c => out.set(c.id, c)); else errs.push(r.reason?.message || String(r.reason));
-    if (r.status !== 'fulfilled' || r.value.length < 3) thinSegs.push(segs[k]);
-  });
-  // Abschnitte mit wenigen Treffern zusätzlich per Umkreissuche absuchen
-  if (thinSegs.length && rt.source === 'TomTom') {
-    for (const [a, b] of thinSegs) {
-      try { (await chargersBySampling(rt.points.slice(a, b + 1), { minKW, maxDetourKm: Math.max(S.plan.maxDetourKm, 3) })).forEach(c => out.set(c.id, c)); }
-      catch (e) { errs.push(e.message); }
-    }
-  }
-  // Open Charge Map dazunehmen (mehr Auswahl, z. B. Stationen, die TomTom nicht kennt)
-  let list0 = [...out.values()];
-  try {
-    const ocm = (await Promise.allSettled(segs.map(([a, b]) => chargersOCM(rt.points.slice(a, b + 1), { minKW, maxDetourKm: S.plan.maxDetourKm }))))
-      .flatMap(r => r.status === 'fulfilled' ? r.value : (errs.push(r.reason?.message || String(r.reason)), []));
-    list0 = mergeSources(list0, ocm);
-  } catch (e) { errs.push(e.message); }
-  out.clear(); list0.forEach(c => out.set(c.id, c));
-  loadChargers.errors = [...new Set([...errs, ...searchLog.splice(0)])];
-  const list = [...out.values()];
-  for (const c of list) {
-    c.idx = nearestIndex(rt.points, c);
-    c.offM = cum.d[c.idx];
+  const errs = [], opt = { minKW, highKW: S.plan.minKW, maxDetourKm: S.plan.maxDetourKm };
+  const settle = rs => rs.flatMap(r => r.status === 'fulfilled' ? r.value : (errs.push(r.reason?.message || String(r.reason)), []));
+  // 1) TomTom-Streckensuche und Open Charge Map parallel, je Abschnitt
+  const [tt, ocm] = await Promise.all([
+    Promise.allSettled(segs.map(([a, b]) => chargersAlong(rt.points.slice(a, b + 1), opt))).then(settle),
+    Promise.allSettled(segs.map(([a, b]) => chargersOCM(rt.points.slice(a, b + 1), opt))).then(settle),
+  ]);
+  let list = mergeSources(dedupe(tt), ocm);
+  const place = c => {
+    if (c.idx == null) { c.idx = nearestIndex(rt.points, c); c.offM = cum.d[c.idx]; }
     c.prov = providerOf(c.name, c.brands);
     if (c.detourM == null) c.detourM = dist(c, rt.points[c.idx]) * 2;
     if (c.detourSec == null) c.detourSec = c.detourM / 13;
+  };
+  list.forEach(place);
+  // 2) Lücken schließen: wo zwischen zwei brauchbaren Ladern (≥ 50 kW) mehr als 40 km nichts ist,
+  //    dort zusätzlich per Umkreissuche suchen (TomTom liefert je Abfrage nur 20 Treffer)
+  if (rt.source === 'TomTom') {
+    const endM = cum.d[cum.d.length - 1];
+    const good = list.filter(c => c.maxKW >= 50 || c.maxKW === 0).map(c => c.offM).sort((x, y) => x - y);
+    const marks = [0, ...good, endM], gaps = [];
+    for (let k = 1; k < marks.length; k++) if (marks[k] - marks[k - 1] > 40000) gaps.push([marks[k - 1], marks[k]]);
+    for (const [g0, g1] of gaps.slice(0, 8)) {
+      const i0 = cum.d.findIndex(d => d >= g0), i1 = Math.max(i0 + 1, cum.d.findIndex(d => d >= g1));
+      try {
+        const extra = await chargersBySampling(rt.points.slice(i0, (i1 < 0 ? rt.points.length : i1) + 1), { minKW, maxDetourKm: Math.max(S.plan.maxDetourKm, 3) });
+        extra.forEach(place);
+        list = mergeSources(list, extra);
+      } catch (e) { errs.push(e.message); }
+    }
   }
+  loadChargers.errors = [...new Set([...errs, ...searchLog.splice(0)])];
   const maxOff = Math.max(S.plan.maxDetourKm, 3) * 1000 * 1.2;
   return list.filter(c => !c.sampled || dist(c, rt.points[c.idx]) <= maxOff).sort((a, b) => a.offM - b.offM);
 }
+function dedupe(arr) { const m = new Map(); arr.forEach(c => m.set(c.id, c)); return [...m.values()]; }
 
 function score(c, ctx, reachM, posM) {
   const P = S.plan, prov = S.providers[c.prov.id] || {};
@@ -157,15 +159,29 @@ export function planStops(rt, cum, chargers, ctx) {
       if (pick && pick.offM == null) pick = null;
       if (pick && pick.offM > reachM) warnings.push(`${pick.name}: mit Reserve knapp – Ankunft unter ${P.reserve} %.`);
     }
-    const window = usable.filter(c => c.offM > posM + 15000 && c.offM <= reachM);
-    const ranked = (minKW) => window.filter(c => c.maxKW >= minKW || c.maxKW === 0).map(c => ({ c, s: score(c, ctx, reachM, posM) })).sort((a, b) => b.s - a.s);
+    let window = usable.filter(c => c.offM > posM + 15000 && c.offM <= reachM);
+    const ranked = (minKW, win = window) => win.filter(c => c.maxKW >= minKW || c.maxKW === 0).map(c => ({ c, s: score(c, ctx, reachM, posM) })).sort((a, b) => b.s - a.s);
     let r = ranked(P.minKW);
-    if (!r.length) { r = ranked(50); if (r.length) warnings.push(`Abschnitt ab km ${Math.round(posM / 1000)}: kein Lader ab ${P.minKW} kW – nehme schwächeren.`); }
+    if (!r.length) {
+      // weiter hinten mit knapperer Reserve (halbe Reserve, mind. 4 %) – meist besser als ein schwacher Lader
+      let lo2 = posM, hi2 = endM; const minRes = Math.max(0.04, P.reserve / 200) * cap;
+      for (let k = 0; k < 40; k++) { const mid = (lo2 + hi2) / 2; if (kWh - (eAt(mid) - posE) >= minRes) lo2 = mid; else hi2 = mid; }
+      const win2 = usable.filter(c => c.offM > posM + 15000 && c.offM <= lo2 && c.maxKW >= P.minKW);
+      const r2 = win2.map(c => ({ c, s: score(c, ctx, lo2, posM) })).sort((a, b) => b.s - a.s);
+      if (r2.length) { r = r2; warnings.push(`${r2[0].c.name}: Ankunft unter ${P.reserve} % Reserve – dafür ein starker Lader.`); }
+    }
+    if (!r.length) { r = ranked(50); if (r.length) warnings.push(`Abschnitt ab km ${Math.round(posM / 1000)}: kein Lader ab ${P.minKW} kW in Reichweite – nehme schwächeren.`); }
+    if (!r.length && posM === 0) {
+      // ganz am Anfang: auch Lader in den ersten 15 km (z. B. noch in der Stadt laden)
+      window = usable.filter(c => c.offM <= reachM);
+      r = ranked(P.minKW); if (!r.length) r = ranked(50);
+      if (r.length) warnings.push(`Akku reicht nicht bis zum nächsten Schnelllader an der Strecke – Ladestopp gleich am Anfang.`);
+    }
     if (!r.length) { r = ranked(0); }
     alts = r.slice(0, 8).map(x => x.c);
     if (!pick) pick = alts[0];
     if (!pick) {
-      warnings.push(`Ab km ${Math.round(posM / 1000)} kein passender Lader in Reichweite. Mindestleistung, Anbieter oder Umweg lockern.`);
+      warnings.push(`Ab km ${Math.round(posM / 1000)} kein Lader in Reichweite (bis km ${Math.round(reachM / 1000)}). Mehr Akku beim Start, größeren Umweg oder weitere Anbieter zulassen.`);
       return { stops, warnings, feasible: false, arriveSoc: (kWh - needToEnd) / cap * 100 };
     }
     // Ankunft am Lader

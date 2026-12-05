@@ -5,8 +5,9 @@ import { obd } from './obd.js';
 import { Nav } from './nav.js';
 import { Stats } from './stats.js';
 
-export const VERSION = '0.2';
+export const VERSION = '0.2.1';
 const NEWS = [
+  ['0.2.1', ['Planer: Lücken in der Ladersuche werden per Umkreissuche geschlossen; notfalls Laden gleich am Start oder mit knapperer Reserve an einem starken Lader; „nicht erreichbar“ statt negativer Prozente']],
   ['0.2', ['Open Charge Map als zweite Quelle für Ladestationen (mehr Auswahl, doppelte werden zusammengeführt)', 'Guthaben je Anbieter: Anbieter mit Guthaben werden bevorzugt (z. B. iHunt)']],
   ['0.1.9', ['Updates kommen sofort an: die App fragt beim Laden immer nach der neuesten Version']],
   ['0.1.8', ['Ladesuche repariert: TomTom-Streckensuche lieferte mit Kategoriefilter keine Treffer – jetzt ohne Filter, mit Mindestleistung, in zwei Durchgängen']],
@@ -317,7 +318,7 @@ function renderCards() {
         <span>Verkehr</span><span>${p.delaySec > 60 ? '+' + fmtDur(p.delaySec) + ' Stau' : 'frei'}</span>
         <span>Ladestopps</span><span>${p.stops.length} · ${fmtDur(p.chargeMin * 60)}</span>
         <span>Ladekosten</span><span>${p.cost ? money(p.cost) : '–'}</span>
-        <span>Ankunft</span><span>${fmtTime(p.arrival)} · ${Math.round(p.arriveSoc)} %</span>
+        <span>Ankunft</span><span>${fmtTime(p.arrival)} · ${p.feasible ? Math.round(p.arriveSoc) + ' %' : '<b class="bad">nicht erreichbar</b>'}</span>
       </div>
       ${p.feasible ? '' : '<div class="warnbox">Nicht durchplanbar – siehe Hinweise</div>'}
     </div>`;
@@ -444,7 +445,7 @@ function renderSchedule() {
       <div class="alts hidden" id="alts${i}">${s.alts.map(a => `<div class="alt"><div><b>${esc(a.name)}</b><div class="small muted">${esc(a.prov.name)} · ${Math.round(a.maxKW)} kW · km ${fmtNum(a.offM / 1000, 0)}${a.detourM ? ' · Umweg ' + fmtNum(a.detourM / 1000) + ' km' : ''}${a.avail?.known ? ` · <span class="${a.avail.avail ? 'ok' : 'bad'}">${a.avail.avail}/${a.avail.total} frei</span>` : ''}</div></div><button class="btn" data-use="${a.id}">Nehmen</button></div>`).join('') || '<div class="small muted">Keine anderen Lader in Reichweite.</div>'}</div>
     </div></div>`;
   });
-  html += `<div class="stop"><div class="t">${fmtTime(p.arrival)}</div><div><h3>🏁 ${esc(app.dest.name)}</h3><div class="small muted">Ankunft mit ${Math.round(p.arriveSoc)} %</div></div></div>`;
+  html += `<div class="stop"><div class="t">${fmtTime(p.arrival)}</div><div><h3>🏁 ${esc(app.dest.name)}</h3><div class="small muted">${p.feasible ? 'Ankunft mit ' + Math.round(p.arriveSoc) + ' %' : 'Mit diesem Plan nicht erreichbar'}</div></div></div>`;
   box.innerHTML = html;
   $('#btnNavStart').onclick = () => { nav.start(); showView('nav'); };
   box.querySelectorAll('[data-target]').forEach(el => el.onchange = () => setTarget(+el.dataset.target, +el.value));
