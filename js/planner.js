@@ -1,7 +1,7 @@
 // Ladestopp-Planer: wählt Ladestopps entlang einer Route nach Restakku, Verbrauch,
 // Ladeleistung, Lieblingsanbietern, Umweg und Belegung.
 import { S, providerOf, tariffOf, personalFactor, toDisplay, toEUR } from './store.js';
-import { chargersAlong, chargersBySampling, searchLog, availability, route as calcRoute, dist, consumptionAt } from './tomtom.js';
+import { chargersAlong, chargersBySampling, searchLog, searchStats, availability, route as calcRoute, dist, consumptionAt } from './tomtom.js';
 
 export function curveKW(soc) {
   const c = S.vehicle.curve;
@@ -67,7 +67,7 @@ export async function loadChargers(rt, cum, minKW) {
   const results = await Promise.allSettled(segs.map(([a, b]) => chargersAlong(rt.points.slice(a, b + 1), { minKW, maxDetourKm: S.plan.maxDetourKm })));
   results.forEach(r => { if (r.status === 'fulfilled') r.value.forEach(c => out.set(c.id, c)); else errs.push(r.reason?.message || String(r.reason)); });
   // Nichts gefunden? Dann Umkreissuche entlang der Strecke
-  if (out.size < 3 * segs.length && rt.source === 'TomTom') {
+  if (out.size < 8 * segs.length && rt.source === 'TomTom') {
     try { (await chargersBySampling(rt.points, { minKW, maxDetourKm: Math.max(S.plan.maxDetourKm, 3) })).forEach(c => out.set(c.id, c)); }
     catch (e) { errs.push(e.message); }
   }
@@ -80,7 +80,7 @@ export async function loadChargers(rt, cum, minKW) {
     if (c.detourM == null) c.detourM = dist(c, rt.points[c.idx]) * 2;
     if (c.detourSec == null) c.detourSec = c.detourM / 13;
   }
-  const maxOff = Math.max(S.plan.maxDetourKm, 1) * 1000 * 1.2;
+  const maxOff = Math.max(S.plan.maxDetourKm, 3) * 1000 * 1.2;
   return list.filter(c => !c.sampled || dist(c, rt.points[c.idx]) <= maxOff).sort((a, b) => a.offM - b.offM);
 }
 

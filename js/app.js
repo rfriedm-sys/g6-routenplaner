@@ -5,8 +5,9 @@ import { obd } from './obd.js';
 import { Nav } from './nav.js';
 import { Stats } from './stats.js';
 
-export const VERSION = '0.1.6';
+export const VERSION = '0.1.7';
 const NEWS = [
+  ['0.1.7', ['Ladesuche: alle Suchwörter zusammengeführt, Leistung erst in der App gefiltert, Pausen gegen TomTom-Limits; Statuszeile zeigt Trefferzahlen; „Ladesuche testen“ unter Einstellungen']],
   ['0.1.6', ['Ladesuche robuster: mehrere Suchvarianten bei TomTom, sonst Umkreissuche entlang der Strecke; Fehler von TomTom werden angezeigt']],
   ['0.1.5', ['Neuer Ladeanbieter OMV / Petrom', 'Eigene Ladeanbieter anlegen, und Suchbegriffe je Anbieter, um Stationen zuzuordnen (z. B. „supernova“ → Eldrive)']],
   ['0.1.4', ['Neuer Ladeanbieter: Eldrive (z. B. Supernova Pitești)']],
@@ -271,6 +272,7 @@ export async function plan(opts = {}) {
     app.locs = locs;
     const departTime = departAt ? dep.getTime() : Date.now();
     app.lastOpt = { ...ropt, startSoc: socIn, departTime };
+    Object.assign(TT.searchStats, { along: 0, near: 0, calls: 0 });
     const idxs = opts.only != null ? [opts.only] : app.routes.map((_, i) => i);
     for (const i of idxs) {
       status(`Ladestopps für Route ${'ABC'[i]} …`);
@@ -280,7 +282,7 @@ export async function plan(opts = {}) {
     const n = app.plans.reduce((a, p) => a + (p?.chargers?.length || 0), 0);
     const errs = [...new Set(app.plans.flatMap(p => p?.searchErrors || []))];
     if (!n && errs.length) { status('Keine Ladestationen gefunden. TomTom meldet: ' + esc(errs.slice(0, 3).join(' / ')), 'bad'); renderAll(); return; }
-    status(`Fertig: ${n} Lader entlang der Strecken gefunden${TT.hasKey() ? ', Belegung live von TomTom' : ' (OpenStreetMap, ohne Belegung)'}. Fahrzeiten ${TT.hasKey() ? 'inkl. aktuellem Verkehr' : 'ohne Verkehr'} · ${fmtNum(app.tempC, 0)} °C · Faktor ${fmtNum(factor, 2)}.`);
+    status(`Fertig: ${n} Lader entlang der Strecken gefunden${TT.hasKey() ? ` (Streckensuche ${TT.searchStats.along}, Umkreissuche ${TT.searchStats.near}, ${TT.searchStats.calls} Abfragen${errs.length ? ' · Fehler: ' + esc(errs[0]) : ''}), Belegung live von TomTom` : ' (OpenStreetMap, ohne Belegung)'}. Fahrzeiten ${TT.hasKey() ? 'inkl. aktuellem Verkehr' : 'ohne Verkehr'} · ${fmtNum(app.tempC, 0)} °C · Faktor ${fmtNum(factor, 2)}.`);
     renderAll();
   } catch (e) {
     console.error(e); status('Fehler: ' + esc(e.message), 'bad');
@@ -550,6 +552,12 @@ $('#btnObdConnect').onclick = () => obd.connect(true);
 $('#btnObdDisconnect').onclick = () => obd.disconnect();
 $('#inObdAuto').onchange = e => { S.obd.autoConnect = e.target.checked; save(); };
 $('#btnVehReset').onclick = () => { S.vehicle = structuredClone(DEFAULTS.vehicle); save(); renderSettings(); };
+$('#btnDiag').onclick = async () => {
+  if (!TT.hasKey()) return toast('Erst den TomTom-Schlüssel eintragen.');
+  $('#checkOut').innerHTML = 'Teste die Ladesuche bei Pitești …';
+  const l = await TT.diagnose();
+  $('#checkOut').innerHTML = l.map(x => `<div style="padding:4px 0;border-bottom:1px solid var(--line)">${esc(x)}</div>`).join('');
+};
 $('#btnCheck').onclick = async () => {
   const out = $('#checkOut'); out.innerHTML = 'Prüfe …';
   const tests = [

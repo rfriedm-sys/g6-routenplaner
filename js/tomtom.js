@@ -118,29 +118,33 @@ async function routeOSRM(locations, o) {
 
 // ---------- Ladestationen entlang der Strecke ----------
 export const searchLog = [];   // letzte Fehler/Ergebnisse der Ladesuche (für die Anzeige)
+export const searchStats = { along: 0, near: 0, calls: 0, errors: [] };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function getJSONRetry(url, opts, name) {
+  try { return await getJSON(url, opts, name); }
+  catch (e) { if (/^\S+ \S*: 429|: 429/.test(e.message)) { await sleep(1200); return getJSON(url, opts, name); } throw e; }
+}
+const kwOK = (c, minKW) => !minKW || c.maxKW >= minKW || c.maxKW === 0;
 export async function chargersAlong(points, o = {}) {
   if (!hasKey()) return chargersOverpass(points, o);
   const body = JSON.stringify({ route: { points: thin(points, 300).map(q => ({ lat: +q.lat.toFixed(5), lon: +q.lon.toFixed(5) })) } });
   const detour = String(Math.min(3600, Math.max(300, Math.round((o.maxDetourKm || 10) * 90))));
-  // Mehrere Varianten, falls TomTom eine davon ablehnt oder nichts findet
-  const variants = [
-    { q: 'electric vehicle station', p: { categorySet: '7309' } },
-    { q: 'charging station', p: { categorySet: '7309' } },
-    { q: 'EV', p: {} },
-  ];
-  let lastErr = null;
-  for (const v of variants) {
-    const p = new URLSearchParams({ key: S.tomtomKey, maxDetourTime: detour, limit: '20', spreadingMode: 'plan', ...v.p });
-    if (o.minKW) p.set('minPowerKW', String(o.minKW));
+  // Mehrere Suchwörter, Ergebnisse zusammenführen (TomTom gleicht den Suchtext auch mit Namen ab)
+  const variants = ['electric vehicle station', 'charging station', 'EV charging'];
+  const out = new Map(); let lastErr = null;
+  for (const q of variants) {
+    const p = new URLSearchParams({ key: S.tomtomKey, maxDetourTime: detour, limit: '20', spreadingMode: 'plan', categorySet: '7309' });
     try {
-      const j = await getJSON(`${TT}/search/2/searchAlongRoute/${encodeURIComponent(v.q)}.json?${p}`,
+      searchStats.calls++;
+      const j = await getJSONRetry(`${TT}/search/2/searchAlongRoute/${encodeURIComponent(q)}.json?${p}`,
         { method: 'POST', headers: { 'Content-Type': 'application/json' }, body }, 'TomTom Ladesuche');
-      const res = (j.results || []).map(normPOI).filter(c => c && (c.dc || c.maxKW >= 40 || !c.connectors.length));
-      if (res.length) return res;
+      (j.results || []).map(normPOI).filter(c => c && kwOK(c, o.minKW)).forEach(c => out.set(c.id, c));
     } catch (e) { lastErr = e; searchLog.push(e.message); }
+    await sleep(150);
   }
-  if (lastErr) throw lastErr;
-  return [];
+  searchStats.along += out.size;
+  if (!out.size && lastErr) throw lastErr;
+  return [...out.values()];
 }
 // Ersatz: Umkreissuche an Punkten entlang der Strecke (falls die Streckensuche nichts liefert)
 export async function chargersBySampling(points, o = {}) {
@@ -149,19 +153,21 @@ export async function chargersBySampling(points, o = {}) {
   for (let i = 1; i < points.length; i++) { acc += dist(points[i - 1], points[i]); if (acc >= step) { samples.push(points[i]); acc = 0; } }
   samples.push(points[points.length - 1]);
   const out = new Map();
-  for (let k = 0; k < samples.length; k += 4) {
-    const batch = samples.slice(k, k + 4);
+  for (let k = 0; k < samples.length; k += 2) {
+    const batch = samples.slice(k, k + 2);
     const r = await Promise.allSettled(batch.map(c => chargersNear(c, radius, o.minKW || 50)));
+    await sleep(250);
     r.forEach(x => { if (x.status === 'fulfilled') x.value.forEach(c => { c.sampled = true; out.set(c.id, c); }); else searchLog.push(x.reason?.message || String(x.reason)); });
   }
+  searchStats.near += out.size;
   return [...out.values()];
 }
 export async function chargersNear(c, radiusM = 25000, minKW = 50) {
   if (!hasKey()) return chargersOverpass([c], { radius: radiusM, minKW });
   const p = new URLSearchParams({ key: S.tomtomKey, lat: c.lat, lon: c.lon, radius: String(radiusM), categorySet: '7309', limit: '100' });
-  if (minKW) p.set('minPowerKW', String(minKW));
-  const j = await getJSON(`${TT}/search/2/nearbySearch/.json?${p}`, {}, 'TomTom Umkreissuche');
-  return (j.results || []).map(r => normPOI(r)).filter(Boolean);
+  searchStats.calls++;
+  const j = await getJSONRetry(`${TT}/search/2/nearbySearch/.json?${p}`, {}, 'TomTom Umkreissuche');
+  return (j.results || []).map(r => normPOI(r)).filter(c => c && kwOK(c, minKW));
 }
 function normPOI(r) {
   const cons = r.chargingPark?.connectors || [];
@@ -240,4 +246,27 @@ export function trafficTileUrl() {
 export async function testKey(k) {
   const r = await fetch(`${TT}/search/2/geocode/Bucuresti.json?key=${encodeURIComponent(k)}&limit=1`);
   return r.ok;
+}
+
+// Diagnose: zeigt roh, was TomTom bei Pitești antwortet
+export async function diagnose() {
+  const lines = [], A = { lat: 44.86, lon: 24.87 }, B = { lat: 44.70, lon: 25.40 }; // A1 Pitești → Richtung Bukarest
+  const test = async (label, fn) => {
+    try { const r = await fn(); lines.push(`✓ ${label}: ${r}`); } catch (e) { lines.push(`✗ ${label}: ${e.message}`); }
+  };
+  let pts = [A, B];
+  await test('Routing Pitești–A1', async () => { const [r] = await route([A, B], {}); pts = r.points; return `${Math.round(r.km)} km, ${r.points.length} Punkte`; });
+  for (const q of ['electric vehicle station', 'charging station', 'EV charging']) {
+    await test(`Streckensuche „${q}“`, async () => {
+      const p = new URLSearchParams({ key: S.tomtomKey, maxDetourTime: '600', limit: '20', spreadingMode: 'plan', categorySet: '7309' });
+      const j = await getJSON(`${TT}/search/2/searchAlongRoute/${encodeURIComponent(q)}.json?${p}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ route: { points: thin(pts, 300).map(x => ({ lat: x.lat, lon: x.lon })) } }) }, 'Diagnose');
+      const r = (j.results || []).map(normPOI);
+      return `${r.length} Treffer: ` + r.slice(0, 6).map(c => `${c.name} (${Math.round(c.maxKW)} kW)`).join(', ');
+    });
+  }
+  await test('Umkreissuche Pitești 10 km', async () => {
+    const r = await chargersNear(A, 10000, 0);
+    return `${r.length} Treffer, davon ≥150 kW: ${r.filter(c => c.maxKW >= 150).length} · ` + r.filter(c => c.maxKW >= 100).slice(0, 6).map(c => `${c.name} (${Math.round(c.maxKW)} kW)`).join(', ');
+  });
+  return lines;
 }
