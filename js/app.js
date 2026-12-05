@@ -1,12 +1,13 @@
-import { S, save, PROVIDERS, providerOf, tariffOf, personalFactor, DEFAULTS, CURRENCIES, money, refreshFx } from './store.js';
+import { S, save, PROVIDERS, allProviders, addProvider, providerOf, tariffOf, personalFactor, DEFAULTS, CURRENCIES, money, refreshFx } from './store.js';
 import * as TT from './tomtom.js';
 import { planFull, socProfile, chargeMinutes, stopCost } from './planner.js';
 import { obd } from './obd.js';
 import { Nav } from './nav.js';
 import { Stats } from './stats.js';
 
-export const VERSION = '0.1.4';
+export const VERSION = '0.1.5';
 const NEWS = [
+  ['0.1.5', ['Neuer Ladeanbieter OMV / Petrom', 'Eigene Ladeanbieter anlegen, und Suchbegriffe je Anbieter, um Stationen zuzuordnen (z. B. „supernova“ → Eldrive)']],
   ['0.1.4', ['Neuer Ladeanbieter: Eldrive (z. B. Supernova Pitești)']],
   ['0.1.3', ['Adressbuch: Zuhause und Arbeit als Schnellknöpfe, Favoriten als Start, Zwischenziel oder Ziel, umbenennen, sortieren, löschen; letzte Ziele verwalten']],
   ['0.1.2', ['Währungen: Tarife je Anbieter in EUR oder RON, Anzeigewährung wählbar, Wechselkurs automatisch (EZB)']],
@@ -197,7 +198,7 @@ for (const [sel, k] of bind) {
 $('#inTolls').checked = S.plan.avoidTolls; $('#inTolls').onchange = e => { S.plan.avoidTolls = e.target.checked; save(); };
 $('#inOnlyFavs').checked = S.plan.onlyFavs; $('#inOnlyFavs').onchange = e => { S.plan.onlyFavs = e.target.checked; save(); };
 function renderProvChips() {
-  $('#provChips').innerHTML = PROVIDERS.map(p => {
+  $('#provChips').innerHTML = allProviders().map(p => {
     const s = S.providers[p.id];
     return `<span class="pchip ${s.on ? '' : 'off'}" data-p="${p.id}"><span class="sw" style="background:${p.color}"></span>${esc(p.name)}<span class="star ${s.fav ? 'on' : ''}" data-star="${p.id}">${s.fav ? '★' : '☆'}</span></span>`;
   }).join('');
@@ -485,13 +486,26 @@ const VEH = [['capacity', 'Nutzbare Akkukapazität (kWh)'], ['weight', 'Gewicht 
 function renderSettings() {
   $('#inKey').value = S.tomtomKey;
   $('#inObdAuto').checked = S.obd.autoConnect;
-  $('#tariffTbl').innerHTML = `<tr><th></th><th>Anbieter</th><th>nutzen</th><th>★</th><th>Preis/kWh</th><th>Währung</th><th>Blockier/min</th><th>ab Minute</th></tr>` + PROVIDERS.map(p => {
+  $('#tariffTbl').innerHTML = `<tr><th></th><th>Anbieter</th><th>nutzen</th><th>★</th><th>Preis/kWh</th><th>Währung</th><th>Blockier/min</th><th>ab Minute</th><th>Suchbegriffe</th></tr>` + allProviders().map(p => {
     const s = S.providers[p.id];
-    return `<tr data-p="${p.id}"><td><span class="cdot" style="display:inline-block;background:${p.color}"></span></td><td>${esc(p.name)}</td><td><input type="checkbox" data-k="on" ${s.on ? 'checked' : ''}></td><td><input type="checkbox" data-k="fav" ${s.fav ? 'checked' : ''}></td><td><input type="number" step="0.01" min="0" data-k="price" value="${s.price || 0}"></td><td><select data-k="cur">${CURRENCIES.map(c => `<option ${c === (s.cur || 'EUR') ? 'selected' : ''}>${c}</option>`).join('')}</select></td><td><input type="number" step="0.01" min="0" data-k="block" value="${s.block || 0}"></td><td><input type="number" data-k="from" value="${s.from || 0}"></td></tr>`;
+    const words = [...(p.custom ? p.match : []), ...(s.extra || [])].join(', ');
+    return `<tr data-p="${p.id}"><td><span class="cdot" style="display:inline-block;background:${p.color}"></span></td><td>${esc(p.name)}${p.custom ? ` <button class="btn" style="min-height:30px;padding:0 8px" data-delprov="${p.id}">✕</button>` : ''}</td><td><input type="checkbox" data-k="on" ${s.on ? 'checked' : ''}></td><td><input type="checkbox" data-k="fav" ${s.fav ? 'checked' : ''}></td><td><input type="number" step="0.01" min="0" data-k="price" value="${s.price || 0}"></td><td><select data-k="cur">${CURRENCIES.map(c => `<option ${c === (s.cur || 'EUR') ? 'selected' : ''}>${c}</option>`).join('')}</select></td><td><input type="number" step="0.01" min="0" data-k="block" value="${s.block || 0}"></td><td><input type="number" data-k="from" value="${s.from || 0}"></td><td>${p.id === 'other' ? '' : `<input data-k="words" placeholder="${p.custom ? '' : esc(p.match.join(', '))}" value="${esc(words)}" style="min-width:150px">`}</td></tr>`;
   }).join('');
+  $('#tariffTbl').onclick = e => {
+    const d = e.target.closest('[data-delprov]'); if (!d) return;
+    const id = d.dataset.delprov, p = S.customProviders.find(x => x.id === id);
+    if (p && confirm(`Anbieter „${p.name}“ löschen?`)) { S.customProviders = S.customProviders.filter(x => x.id !== id); delete S.providers[id]; save(); renderSettings(); renderProvChips(); }
+  };
   $('#tariffTbl').onchange = e => {
     const tr = e.target.closest('tr'), k = e.target.dataset.k; if (!tr || !k) return;
-    S.providers[tr.dataset.p][k] = e.target.type === 'checkbox' ? e.target.checked : k === 'cur' ? e.target.value : +e.target.value; save(); renderProvChips();
+    const pid = tr.dataset.p;
+    if (k === 'words') {
+      const w = e.target.value.split(',').map(x => x.trim().toLowerCase()).filter(Boolean);
+      const cp = S.customProviders.find(x => x.id === pid);
+      if (cp) cp.match = w; else S.providers[pid].extra = w;
+      save(); toast('Suchbegriffe gespeichert – gilt ab der nächsten Planung'); return;
+    }
+    S.providers[pid][k] = e.target.type === 'checkbox' ? e.target.checked : k === 'cur' ? e.target.value : +e.target.value; save(); renderProvChips();
   };
   $('#inLoss').value = S.lossPct; $('#inLoss').onchange = e => { S.lossPct = +e.target.value; save(); };
   $('#inHome').value = S.homePrice; $('#inHome').onchange = e => { S.homePrice = +e.target.value; save(); };
@@ -513,6 +527,13 @@ function renderSettings() {
   $('#news').innerHTML = NEWS.map(([v, l]) => `<b>v${v}</b><ul>${l.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`).join('');
   renderObdLive();
 }
+$('#btnAddProv').onclick = () => {
+  const name = $('#newProvName').value.trim(); if (!name) return toast('Name eintragen.');
+  const words = ($('#newProvWords').value || name).split(',');
+  addProvider(name, words, $('#newProvColor').value);
+  $('#newProvName').value = ''; $('#newProvWords').value = '';
+  renderSettings(); renderProvChips(); toast(`„${name}“ hinzugefügt`);
+};
 $('#btnKeySave').onclick = async () => {
   const k = $('#inKey').value.trim(); if (!k) return;
   $('#keyStatus').textContent = 'Teste …';

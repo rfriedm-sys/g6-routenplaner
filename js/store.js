@@ -8,6 +8,7 @@ export const PROVIDERS = [
   { id: 'renovatio', name: 'Renovatio E-Charge', match: ['renovatio'],                   color: '#2a9d4b', fav: true,  price: 0, cur: 'RON', block: 0, from: 0 },
   { id: 'ppc',       name: 'PPC Blue',         match: ['ppc blue', 'ppc '],                   color: '#1f6fd6', fav: true,  price: 0, cur: 'RON', block: 0, from: 0 },
   { id: 'eldrive',   name: 'Eldrive',          match: ['eldrive', 'el drive'],           color: '#00a3e0', fav: false, price: 0, cur: 'RON', block: 0, from: 0 },
+  { id: 'omv',       name: 'OMV / Petrom',     match: ['petrom', 'omv'],                 color: '#1a6bb5', fav: false, price: 0, cur: 'RON', block: 0, from: 0 },
   { id: 'eon',       name: 'E.ON',             match: ['e.on', 'eon drive', 'e-on'],      color: '#e2001a', fav: false, price: 0, cur: 'RON', block: 0, from: 0 },
   { id: 'mol',       name: 'MOL Plugee',       match: ['mol plugee', 'plugee', 'mol '],  color: '#00843d', fav: false, price: 0, cur: 'RON', block: 0, from: 0 },
   { id: 'ionity',    name: 'IONITY',           match: ['ionity'],                        color: '#5b2d90', fav: false, price: 0, cur: 'EUR', block: 0, from: 0 },
@@ -50,6 +51,7 @@ export const DEFAULTS = {
   trips: [],       // {start,end,km,kWh,avgSpeed,temp,modelKWh,note}
   charges: [],     // {start,end,socFrom,socTo,kWh,lat,lon,provider,cost}
   obd: { autoConnect: true, deviceName: '' },
+  customProviders: [],   // eigene Anbieter: {id, name, match:[], color}
 };
 
 function merge(def, val) {
@@ -99,9 +101,22 @@ export function onChange(f) { listeners.add(f); }
 
 export function providerOf(name = '', brands = []) {
   const hay = (brands.join(' ') + ' ' + name).toLowerCase();
-  for (const p of PROVIDERS) if (p.match.some(m => hay.includes(m))) return p;
+  // eigene Anbieter zuerst – so lassen sich Stationen gezielt zuordnen (z. B. „Supernova“ → Eldrive)
+  for (const p of allProviders()) if ([...p.match, ...providerWords(p.id)].some(m => m && hay.includes(m))) return p;
   return PROVIDERS.find(p => p.id === 'other');
 }
+export function allProviders() {
+  const other = PROVIDERS.find(p => p.id === 'other');
+  return [...state.customProviders, ...PROVIDERS.filter(p => p.id !== 'other'), other];
+}
+export function addProvider(name, words, color = '#b07cd8') {
+  const id = 'c_' + Date.now().toString(36);
+  state.customProviders.push({ id, name, match: words.map(w => w.trim().toLowerCase()).filter(Boolean), color, custom: true });
+  state.providers[id] = { on: true, fav: false, price: 0, cur: 'RON', block: 0, from: 0 };
+  save(); return id;
+}
+// Zusätzliche Suchbegriffe für einen vorhandenen Anbieter (z. B. „supernova“ für Eldrive)
+export function providerWords(pid) { return state.providers[pid]?.extra || []; }
 export function tariffOf(pid) { return state.providers[pid] || state.providers.other; }
 
 // Persönlicher Faktor: echter Verbrauch / Modell, gewichtet nach Strecke

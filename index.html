@@ -197,6 +197,9 @@
     <h2>Ladeanbieter und Tarife</h2>
     <p class="small muted">Preis je kWh in der Währung des Anbieters (z. B. 1,89 RON oder 0,59 €). Damit rechnet der Planer die Kosten jedes Stopps. ★ = bevorzugt, Haken = wird genutzt. Blockiergebühr je Minute ab der angegebenen Minute (0 = keine).</p>
     <div style="overflow-x:auto"><table class="tbl" id="tariffTbl"></table></div>
+    <p class="small muted mt">Suchbegriffe: Woran die App eine Station erkennt (Marke oder Teil des Namens, mit Komma getrennt). Beispiel: bei Eldrive „supernova“ eintragen, dann zählen alle Supernova-Lader zu Eldrive.</p>
+    <label>Eigenen Anbieter hinzufügen</label>
+    <div class="row"><input id="newProvName" placeholder="Name, z. B. Nidec" style="flex:1"><input id="newProvWords" placeholder="Suchbegriffe, z. B. nidec, ev point" style="flex:2"><input id="newProvColor" type="color" value="#b07cd8" style="width:60px;flex:0 0 60px;padding:4px"><button id="btnAddProv" class="btn primary">+ Anbieter</button></div>
     <div class="grid3 mt">
       <div><label>Anzeigewährung (Summen)</label><select id="selCur"><option>EUR</option><option>RON</option></select></div>
       <div><label>Kurs: 1 EUR = … RON</label><input id="inFx" type="number" step="0.0001"><div id="fxInfo" class="small muted"></div></div>
