@@ -100,7 +100,8 @@ export class GLNavMap {
       this.map.easeTo({ center: [o.lon, o.lat], zoom, bearing: this.bearing, pitch: 50, padding: { top: Math.round(h * 0.42), bottom: 0, left: 0, right: 0 }, duration: 900, easing: t => t });
     } else {
       this.bearing = 0; this.turned = false;
-      this.map.easeTo({ center: [o.lon, o.lat], zoom, bearing: 0, pitch: 0, padding: { top: 0, bottom: 0, left: 0, right: 0 }, duration: 700 });
+      // Position etwas unter die Mitte, damit der Anweisungskasten oben nichts verdeckt
+      this.map.easeTo({ center: [o.lon, o.lat], zoom, bearing: 0, pitch: 0, padding: { top: o.active ? Math.round(h * 0.3) : 0, bottom: 0, left: 0, right: 0 }, duration: 700 });
     }
   }
   overview(points) {
