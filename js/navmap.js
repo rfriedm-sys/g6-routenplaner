@@ -95,10 +95,11 @@ export class GLNavMap {
     if (o.mode === 'heading' && o.heading != null) {
       // weich drehen: kürzeste Richtung, kleine Schritte
       let d = ((o.heading - this.bearing + 540) % 360) - 180;
-      if (o.speed == null || o.speed >= 8) this.bearing = (this.bearing + d * 0.6 + 360) % 360;
+      if (!this.turned) { this.bearing = o.heading; this.turned = true; }
+      else if (o.speed == null || o.speed >= 8) this.bearing = (this.bearing + d * 0.6 + 360) % 360;
       this.map.easeTo({ center: [o.lon, o.lat], zoom, bearing: this.bearing, pitch: 50, padding: { top: Math.round(h * 0.42), bottom: 0, left: 0, right: 0 }, duration: 900, easing: t => t });
     } else {
-      this.bearing = 0;
+      this.bearing = 0; this.turned = false;
       this.map.easeTo({ center: [o.lon, o.lat], zoom, bearing: 0, pitch: 0, padding: { top: 0, bottom: 0, left: 0, right: 0 }, duration: 700 });
     }
   }
