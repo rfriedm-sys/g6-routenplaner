@@ -6,9 +6,13 @@ import { Nav } from './nav.js';
 import { Stats } from './stats.js';
 import { officialStatus } from './official.js';
 import { makeLink, checkImport } from './transfer.js';
+import { hasLive, liveAvail } from './ampwhere.js';
+import { startSync, push as syncPush, pull as syncPull, newSyncId, syncState } from './sync.js';
+import { serverHealth } from './server.js';
 
-export const VERSION = '0.6.2';
+export const VERSION = '0.7';
 const NEWS = [
+  ['0.7', ['Ampwhere (mit Erlaubnis): Live-Belegung und Preise je Ladepunkt für Rumänien, Bulgarien, Griechenland, Ungarn, Moldau und Serbien – auch für iHunt, Eldrive, Renovatio usw.', 'Automatischer Abgleich der Einstellungen zwischen Mac, iPhone und Auto (verschlüsselt über deinen eigenen Server)']],
   ['0.6.2', ['Unterwegs: größere Karte, kompakte Abbiegeanzeige oben links, kleinere Schrift rechts', 'Übertragung: eigener Bestätigungsdialog (funktioniert auch, wenn der Auto-Browser Systemdialoge unterdrückt)']],
   ['0.6.1', ['Einstellungen auf ein anderes Gerät übertragen: Link erstellen (Einstellungen), im Auto öffnen, bestätigen – Schlüssel, Tarife, Guthaben und Adressbuch sind da']],
   ['0.6', ['Griechenland: offizielle Preise aller gemeldeten Ladestationen (EU-Pflichtdaten nach AFIR, inkl. MwSt., Grund- und Zeitpreise), täglich automatisch aktualisiert; fehlende Stationen werden ergänzt', 'Reihenfolge der Preise: eigener Stationspreis → offizieller Preis → Anbieter-Tarif → Open Charge Map']],
@@ -423,7 +427,7 @@ export function slotsHTML(a) {
     for (let i = 0; i < q.unk; i++) slots.push(`<span class="slot unk">?</span>`);
   }
   const col = a.avail >= S.plan.minFree ? 'ok' : a.avail ? 'warn' : 'bad';
-  return `<div class="${col}"><b>Jetzt ${a.avail} von ${a.total} Ladepunkten frei</b>${a.oos ? ` · ${a.oos} gestört` : ''}</div><div class="slots">${slots.join('')}</div><div class="small muted">Quelle: TomTom · abgerufen ${fmtTime(a.at)}</div>`;
+  return `<div class="${col}"><b>Jetzt ${a.avail} von ${a.total} Ladepunkten frei</b>${a.oos ? ` · ${a.oos} gestört` : ''}</div><div class="slots">${slots.join('')}</div><div class="small muted">Quelle: ${a.src || 'TomTom'} · abgerufen ${fmtTime(a.at)}</div>`;
 }
 function preheatHint(s) {
   const bat = lastCar()?.batTMax;
@@ -475,14 +479,14 @@ function renderSchedule() {
     const i = +el.dataset.alts, box2 = $('#alts' + i); box2.classList.toggle('hidden');
     // Belegung der Ausweichlader nachladen
     const s = p.stops[i]; let changed = false;
-    await Promise.allSettled(s.alts.filter(a => a.availId && !a.avail).map(async a => { a.avail = await TT.availability(a.availId); changed = true; }));
+    await Promise.allSettled(s.alts.filter(a => hasLive(a) && !a.avail).map(async a => { a.avail = await liveAvail(a); changed = true; }));
     if (changed && !box2.classList.contains('hidden')) { renderSchedule(); $('#alts' + i).classList.remove('hidden'); }
   });
   box.querySelectorAll('[data-use]').forEach(el => el.onclick = () => useCharger(p.chargers.find(c => c.id === el.dataset.use)));
   box.querySelectorAll('[data-refresh]').forEach(el => el.onclick = async () => {
     const s = p.stops[+el.dataset.refresh];
-    if (!s.c.availId) return toast('Für diese Station gibt es keine Live-Belegung.');
-    try { s.c.avail = await TT.availability(s.c.availId, 0); $('#av' + el.dataset.refresh).innerHTML = slotsHTML(s.c.avail); } catch (e) { toast(e.message); }
+    if (!hasLive(s.c)) return toast('Für diese Station gibt es keine Live-Belegung.');
+    try { s.c.avail = await liveAvail(s.c, 0); $('#av' + el.dataset.refresh).innerHTML = slotsHTML(s.c.avail); } catch (e) { toast(e.message); }
   });
 }
 function gmapsRoute(p) {
@@ -513,7 +517,19 @@ function renderObdLive() {
 
 // ---------------- Einstellungen ----------------
 const VEH = [['capacity', 'Nutzbare Akkukapazität (kWh)'], ['weight', 'Gewicht inkl. Insassen (kg)'], ['cwA', 'Luftwiderstand cw·A (m²)'], ['roll', 'Rollwiderstand'], ['eff', 'Antriebswirkungsgrad (0–1)'], ['recup', 'Rekuperation (0–1)'], ['base', 'Grundlast (kW)'], ['heat', 'Heizung je °C unter 20 °C (kW)'], ['maxKW', 'Max. Ladeleistung (kW)']];
+function renderSync() {
+  serverHealth().then(h => { const el = $('#serverStatus'); if (el) el.innerHTML = '<b>Server:</b> ' + esc(h); });
+  $('#inSyncOn').checked = !!S.sync?.on;
+  $('#syncStatus').textContent = S.sync?.on ? (syncState.status || 'eingeschaltet') + (syncState.at ? ' · ' + fmtTime(syncState.at) : '') : 'aus';
+}
+$('#inSyncOn').onchange = async e => {
+  if (e.target.checked) { if (!S.sync.id) S.sync.id = newSyncId(); S.sync.on = true; save(); try { await syncPull(); await syncPush(true); } catch (er) { syncState.status = 'Fehler: ' + er.message; } }
+  else { S.sync.on = false; save(); }
+  renderSync();
+};
+$('#btnSyncNow').onclick = async () => { try { const ch = await syncPull(); await syncPush(); toast(ch ? 'Einstellungen vom anderen Gerät übernommen' : 'Abgeglichen'); if (ch) { renderProvChips(); fillLists(); keyHint(); renderSettings(); } } catch (e) { toast(e.message); } renderSync(); };
 function renderSettings() {
+  renderSync();
   officialStatus().then(h => { const el = $('#officialStatus'); if (el) el.innerHTML = h; });
   $('#inKey').value = S.tomtomKey;
   $('#inWarnSpeed').checked = S.warn.speed; $('#inWarnSpeed').onchange = e => { S.warn.speed = e.target.checked; save(); };
@@ -672,7 +688,8 @@ export const stats = new Stats();
 $('#ver').textContent = 'v' + VERSION + (S.navMap === 'gl' ? ' · Test-Karte' : '');
 S.favorites.forEach(f => { if (!f.kind) f.kind = 'fav'; if (!f.addr) f.addr = ''; });
 renderProvChips(); fillLists(); keyHint(); updateCarInfo(); refreshFx();
-checkImport((msg, ok) => { toast(msg); if (ok) { renderProvChips(); fillLists(); keyHint(); renderSettings(); $('#ver').textContent = 'v' + VERSION + (S.navMap === 'gl' ? ' · Test-Karte' : ''); } });
+startSync(() => { renderProvChips(); fillLists(); keyHint(); toast('Einstellungen vom anderen Gerät übernommen'); });
+checkImport((msg, ok) => { toast(msg); if (ok) { syncPull().catch(() => {}); renderProvChips(); fillLists(); keyHint(); renderSettings(); $('#ver').textContent = 'v' + VERSION + (S.navMap === 'gl' ? ' · Test-Karte' : ''); } });
 window.addEventListener('hashchange', () => checkImport((msg, ok) => { toast(msg); if (ok) location.reload(); }));
 gpsOnce().then(drawMarkers);
 if (S.obd.autoConnect && obd.supported) obd.connect(false);

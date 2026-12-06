@@ -2,7 +2,7 @@
 // Die Daten stehen im Teil nach „#“: der wird vom Browser nie an einen Server geschickt.
 import { S, save } from './store.js';
 
-const KEYS = ['tomtomKey', 'ocmKey', 'providers', 'customProviders', 'stationPrices', 'favorites', 'recent', 'plan', 'vehicle', 'warn',
+const KEYS = ['sync', 'tomtomKey', 'ocmKey', 'providers', 'customProviders', 'stationPrices', 'favorites', 'recent', 'plan', 'vehicle', 'warn',
   'currency', 'homePrice', 'homeCur', 'fx', 'navMap', 'navView', 'useFactor', 'lossPct'];
 
 const b64u = bytes => { let s = ''; bytes.forEach(b => s += String.fromCharCode(b)); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };

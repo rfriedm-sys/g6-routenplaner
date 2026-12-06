@@ -2,6 +2,7 @@
 // Ladeleistung, Lieblingsanbietern, Umweg und Belegung.
 import { S, providerOf, tariffOf, personalFactor, toDisplay, toEUR, priceFor, isAC } from './store.js';
 import { officialAlong, attachOfficial } from './official.js';
+import { ampAlong, attachAmp, hasLive, liveAvail } from './ampwhere.js';
 import { chargersAlong, chargersBySampling, chargersOCM, mergeSources, searchLog, searchStats, availability, route as calcRoute, dist, consumptionAt } from './tomtom.js';
 
 export function curveKW(soc) {
@@ -79,6 +80,11 @@ export async function loadChargers(rt, cum, minKW) {
     await attachOfficial(list);
     list = mergeSources(list, await officialAlong(rt.points, { minKW, maxKm: Math.max(S.plan.maxDetourKm, 2) }));
   } catch (e) { errs.push('Offizielle Daten: ' + e.message); }
+  // Ampwhere (RO, BG, GR, HU, MD, RS): Live-Belegung und Preise je Station, fehlende Stationen ergänzen
+  try {
+    await attachAmp(list);
+    list = mergeSources(list, await ampAlong(rt.points, { minKW, maxKm: Math.max(S.plan.maxDetourKm, 2) }));
+  } catch (e) { errs.push('Ampwhere: ' + e.message); }
   const place = c => {
     if (c.idx == null) { c.idx = nearestIndex(rt.points, c); c.offM = cum.d[c.idx]; }
     c.prov = providerOf(c.name, c.brands);
@@ -98,7 +104,7 @@ export async function loadChargers(rt, cum, minKW) {
       try {
         const extra = await chargersBySampling(rt.points.slice(i0, (i1 < 0 ? rt.points.length : i1) + 1), { minKW, maxDetourKm: Math.max(S.plan.maxDetourKm, 3) });
         extra.forEach(place);
-        await attachOfficial(extra).catch(() => {});
+        await attachOfficial(extra).catch(() => {}); await attachAmp(extra).catch(() => {});
         list = mergeSources(list, extra);
       } catch (e) { errs.push(e.message); }
     }
@@ -232,7 +238,7 @@ export async function planFull(rt, waypoints, opt) {
   const prelim = planStops(rt, cum, chargers, opt);
   const toCheck = new Set();
   prelim.stops.forEach(s => { toCheck.add(s.c); s.alts.slice(0, 3).forEach(a => toCheck.add(a)); });
-  await Promise.allSettled([...toCheck].filter(c => c.availId).map(async c => { c.avail = await availability(c.availId); }));
+  await Promise.allSettled([...toCheck].filter(c => hasLive(c) && !(c.ampUid && c.avail?.known)).map(async c => { c.avail = await liveAvail(c); }));
   const plan = planStops(rt, cum, chargers, opt);
   plan.searchErrors = opt.chargers ? [] : (loadChargers.errors || []);
   if (!chargers.length) plan.warnings.unshift('Keine Ladestationen entlang der Strecke gefunden' + (plan.searchErrors.length ? ' – TomTom meldet: ' + plan.searchErrors.slice(0, 2).join(' / ') : '.'));

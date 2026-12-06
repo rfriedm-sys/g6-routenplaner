@@ -215,15 +215,16 @@ export class Nav {
     }
   }
   async availCheck() {
-    if (!this.active || !this.stops[0]?.c.availId) return;
+    const { hasLive, liveAvail } = await import('./ampwhere.js');
+    if (!this.active || !hasLive(this.stops[0]?.c)) return;
     const s = this.stops[0];
-    try { s.c.avail = await TT.availability(s.c.availId, 0); } catch { return; }
+    try { s.c.avail = await liveAvail(s.c, 30000); } catch { return; }
     this.renderNext();
     const a = s.c.avail;
     if (!a?.known) return;
     if (a.avail === 0 || a.oos >= a.total) {
       // bestes freies Ausweichziel suchen
-      await Promise.allSettled(s.alts.filter(x => x.availId).slice(0, 6).map(async x => { x.avail = await TT.availability(x.availId); }));
+      await Promise.allSettled(s.alts.filter(hasLive).slice(0, 6).map(async x => { x.avail = await liveAvail(x); }));
       const alt = s.alts.find(x => x.avail?.known && x.avail.avail >= 1 && x.maxKW >= Math.min(S.plan.minKW, s.c.maxKW));
       const why = a.oos >= a.total ? 'gestört' : 'alle belegt';
       if (alt) {
@@ -434,10 +435,11 @@ export class Nav {
       let cs = await TT.chargersNear(c, r, minKW);
       try { cs = TT.mergeSources(cs, await TT.chargersNearOCM(c, r, minKW)); } catch {}
       try { const O = await import('./official.js'); await O.attachOfficial(cs); cs = TT.mergeSources(cs, await O.officialNear(c, r / 1000, minKW)); } catch {}
+      try { const A = await import('./ampwhere.js'); await A.attachAmp(cs); cs = TT.mergeSources(cs, await A.ampNear(c, r / 1000, minKW)); } catch {}
       const { providerOf } = await import('./store.js');
       cs.forEach(x => { x.prov = providerOf(x.name, x.brands); x.d = TT.dist(c, x); });
       cs = cs.filter(x => S.providers[x.prov.id]?.on !== false).sort((a, b) => a.d - b.d).slice(0, 15);
-      await Promise.allSettled(cs.filter(x => x.availId).map(async x => { x.avail = await TT.availability(x.availId); }));
+      await Promise.allSettled(cs.filter(x => x.availId && !x.avail?.known).map(async x => { x.avail = await TT.availability(x.availId); }));
       const soc = this.liveSoc() ?? lastCar()?.soc;
       list.innerHTML = cs.map((x, i) => {
         const a = x.avail, col = !a?.known ? 'muted' : a.avail >= 2 ? 'ok' : a.avail === 1 ? 'warn' : 'bad';

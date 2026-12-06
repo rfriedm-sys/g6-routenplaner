@@ -57,6 +57,8 @@ export const DEFAULTS = {
   obd: { autoConnect: true, deviceName: '' },
   warn: { speed: true, speedTol: 5, radar: false, radarCountries: ['RO', 'BG'], preheat: true },
   customProviders: [],
+  sync: { id: '', on: false, t: 0 },   // Abgleich zwischen Geräten (verschlüsselt über eigenen Server)
+  serverUrl: '',                        // leer = automatisch aus data/worker.json
   stationPrices: {},    // eigene Preise je Station: key 'lat,lon' → {name, provider, price, cur, ac, night:{price,from,to}, note, updated}   // eigene Anbieter: {id, name, match:[], color}
 };
 
@@ -142,6 +144,9 @@ export function priceFor(c, at = Date.now()) {
     return { price: +t.price || 0, cur: t.cur || 'EUR', src };
   };
   if (own && own.price) return pick(own, 'eigener Stationspreis');
+  // Live-Preis der Station aus Ampwhere (Preis am Ladepunkt, z. B. RON/kWh)
+  const ap = c?.ampPrice && (ac ? (c.ampPrice.ac || c.ampPrice.dc) : (c.ampPrice.dc || c.ampPrice.ac));
+  if (ap?.price) return { price: ap.price, cur: ap.cur, src: 'Ampwhere' + (ac && c.ampPrice.ac ? ' · AC' : ''), text: ap.perHour ? `+ ${ap.perHour} ${ap.cur}/h` : '', perSession: 0, perHour: ap.perHour || 0 };
   // Offizieller Ad-hoc-Preis der Station (AFIR-Meldung des Betreibers, inkl. MwSt.)
   const o = c?.official;
   if (o && (o.dc || o.ac)) {

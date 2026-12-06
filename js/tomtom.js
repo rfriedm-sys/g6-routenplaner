@@ -334,7 +334,7 @@ export function mergeSources(primary, extra) {
   const out = [...primary];
   for (const e of extra) {
     const dup = out.find(c => dist(c, e) < 150 && (!c.maxKW || !e.maxKW || Math.abs(c.maxKW - e.maxKW) <= 60 || c.name.toLowerCase().split(' ')[0] === e.name.toLowerCase().split(' ')[0]));
-    if (dup) { if (!dup.ocmUrl) dup.ocmUrl = e.ocmUrl; if (!dup.official && e.official) dup.official = e.official; if (!dup.ocmPrice && e.ocmPrice) dup.ocmPrice = e.ocmPrice; if (!dup.maxKW && e.maxKW) dup.maxKW = e.maxKW; continue; }
+    if (dup) { if (!dup.ocmUrl) dup.ocmUrl = e.ocmUrl; if (!dup.official && e.official) dup.official = e.official; if (!dup.ampUid && e.ampUid) { dup.ampUid = e.ampUid; dup.ampPrice = e.ampPrice; dup.ampCountry = e.ampCountry; if (!dup.avail?.known) dup.avail = e.avail; } if (!dup.ocmPrice && e.ocmPrice) dup.ocmPrice = e.ocmPrice; if (!dup.maxKW && e.maxKW) dup.maxKW = e.maxKW; continue; }
     out.push(e);
   }
   return out;

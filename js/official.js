@@ -34,7 +34,7 @@ export async function officialAlong(points, { minKW = 0, maxKm = 3 } = {}) {
   const out = [];
   for (const s of setsFor(points)) {
     const all = await loadSet(s);
-    const step = Math.max(1, Math.floor(points.length / 600)), pts = points.filter((_, i) => i % step === 0);
+    const step = Math.max(1, Math.floor(points.length / 2000)), pts = points.filter((_, i) => i % step === 0);
     const lat = pts.map(p => p.lat), lon = pts.map(p => p.lon), pad = maxKm / 90;
     const bb = [Math.min(...lat) - pad, Math.min(...lon) - pad, Math.max(...lat) + pad, Math.max(...lon) + pad];
     for (const x of all) {

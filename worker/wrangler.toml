@@ -1,0 +1,11 @@
+name = "g6-routenplaner"
+main = "src/index.js"
+compatibility_date = "2025-06-01"
+workers_dev = true
+
+[[kv_namespaces]]
+binding = "SYNC"
+id = "__KV_ID__"
+
+[observability]
+enabled = true

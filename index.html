@@ -244,6 +244,15 @@
     <div class="row mt"><label class="check"><input id="inUseFactor" type="checkbox"> Persönlichen Faktor aus „Mein Verbrauch“ verwenden</label><button id="btnVehReset" class="btn">Auf Startwerte zurücksetzen</button></div>
   </section>
   <section class="card">
+    <h2>Eigener Server und Abgleich</h2>
+    <p class="small muted">Dein privater Server (Cloudflare) liefert Live-Belegung und Preise von Ampwhere (Rumänien, Bulgarien, Griechenland, Ungarn, Moldau, Serbien) und gleicht deine Einstellungen zwischen Mac, iPhone und Auto ab – verschlüsselt, der Server kann sie nicht lesen.</p>
+    <div id="serverStatus" class="small"></div>
+    <label class="check mt"><input id="inSyncOn" type="checkbox"> Einstellungen automatisch zwischen meinen Geräten abgleichen</label>
+    <div id="syncStatus" class="small muted"></div>
+    <div class="row mt"><button id="btnSyncNow" class="btn">Jetzt abgleichen</button></div>
+    <p class="small muted">Weitere Geräte verbinden: hier einschalten, dann unten „Link erstellen“ und den Link auf dem anderen Gerät öffnen – danach gleichen sich beide von selbst ab.</p>
+  </section>
+  <section class="card">
     <h2>Auf anderes Gerät übertragen</h2>
     <p class="small muted">Erzeugt einen Link mit deinen Einstellungen: Schlüssel, Anbieter, Tarife, Guthaben, Stationspreise, Adressbuch, Fahrzeug. Schick ihn dir selbst (z. B. per Mail) und öffne ihn im Browser des Autos – dort einmal bestätigen, fertig. Fahrten und Ladevorgänge werden nicht übertragen.</p>
     <label class="check"><input id="inXferKeys" type="checkbox" checked> Schlüssel (TomTom, Open Charge Map) mitschicken</label>
