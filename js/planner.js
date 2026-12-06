@@ -152,6 +152,14 @@ export function planStops(rt, cum, chargers, ctx) {
     let lo = posM, hi = endM;
     for (let k = 0; k < 40; k++) { const mid = (lo + hi) / 2; if (kWh - (eAt(mid) - posE) >= reserveKWh) lo = mid; else hi = mid; }
     const reachM = lo;
+    // Weiche Reserve: Lader bis zu 4 Prozentpunkte unter der Reserve (mind. 5 %) dürfen mitspielen,
+    // bekommen aber Abzug je fehlendem Prozent. So gewinnt ein deutlich besserer Lader knapp dahinter
+    // (z. B. Supernova Pitești statt Petrom 6 km davor).
+    const softRes = Math.max(0.05, (P.reserve - 4) / 100) * cap;
+    let lo3 = posM, hi3 = endM;
+    for (let k = 0; k < 40; k++) { const mid = (lo3 + hi3) / 2; if (kWh - (eAt(mid) - posE) >= softRes) lo3 = mid; else hi3 = mid; }
+    const softReachM = Math.max(reachM, lo3);
+    const arrPct = c => (kWh - (eAt(c.offM) - posE) - (c.detourM || 0) * avgKWhPerM / 2) / cap * 100;
     let pick = null, alts = [];
     const fx = fixed[stops.length];
     if (fx) {
@@ -159,17 +167,12 @@ export function planStops(rt, cum, chargers, ctx) {
       if (pick && pick.offM == null) pick = null;
       if (pick && pick.offM > reachM) warnings.push(`${pick.name}: mit Reserve knapp – Ankunft unter ${P.reserve} %.`);
     }
-    let window = usable.filter(c => c.offM > posM + 15000 && c.offM <= reachM);
-    const ranked = (minKW, win = window) => win.filter(c => c.maxKW >= minKW || c.maxKW === 0).map(c => ({ c, s: score(c, ctx, reachM, posM) })).sort((a, b) => b.s - a.s);
+    let window = usable.filter(c => c.offM > posM + 15000 && c.offM <= softReachM);
+    const ranked = (minKW, win = window) => win.filter(c => c.maxKW >= minKW || c.maxKW === 0)
+      .map(c => { const a = arrPct(c); return { c, s: score(c, ctx, softReachM, posM) - Math.max(0, P.reserve - a) * 6 }; })
+      .filter(x => arrPct(x.c) >= 4).sort((a, b) => b.s - a.s);
     let r = ranked(P.minKW);
-    if (!r.length) {
-      // weiter hinten mit knapperer Reserve (halbe Reserve, mind. 4 %) – meist besser als ein schwacher Lader
-      let lo2 = posM, hi2 = endM; const minRes = Math.max(0.04, P.reserve / 200) * cap;
-      for (let k = 0; k < 40; k++) { const mid = (lo2 + hi2) / 2; if (kWh - (eAt(mid) - posE) >= minRes) lo2 = mid; else hi2 = mid; }
-      const win2 = usable.filter(c => c.offM > posM + 15000 && c.offM <= lo2 && c.maxKW >= P.minKW);
-      const r2 = win2.map(c => ({ c, s: score(c, ctx, lo2, posM) })).sort((a, b) => b.s - a.s);
-      if (r2.length) { r = r2; warnings.push(`${r2[0].c.name}: Ankunft unter ${P.reserve} % Reserve – dafür ein starker Lader.`); }
-    }
+    if (r.length && arrPct(r[0].c) < P.reserve) warnings.push(`${r[0].c.name}: Ankunft mit ca. ${Math.round(arrPct(r[0].c))} % – knapp unter deiner Reserve von ${P.reserve} %, dafür der bessere Lader.`);
     if (!r.length) { r = ranked(50); if (r.length) warnings.push(`Abschnitt ab km ${Math.round(posM / 1000)}: kein Lader ab ${P.minKW} kW in Reichweite – nehme schwächeren.`); }
     if (!r.length && posM === 0) {
       // ganz am Anfang: auch Lader in den ersten 15 km (z. B. noch in der Stadt laden)

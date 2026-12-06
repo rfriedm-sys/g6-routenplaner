@@ -5,8 +5,9 @@ import { obd } from './obd.js';
 import { Nav } from './nav.js';
 import { Stats } from './stats.js';
 
-export const VERSION = '0.2.2';
+export const VERSION = '0.2.3';
 const NEWS = [
+  ['0.2.3', ['Weiche Reserve: ein deutlich besserer oder günstigerer Lader kurz hinter der Reserve-Grenze kann gewählt werden (mit Hinweis)']],
   ['0.2.2', ['Zwischenstopps laden nur bis 80 %, wenn ohnehin noch ein Stopp folgt (schneller)']],
   ['0.2.1', ['Planer: Lücken in der Ladersuche werden per Umkreissuche geschlossen; notfalls Laden gleich am Start oder mit knapperer Reserve an einem starken Lader; „nicht erreichbar“ statt negativer Prozente']],
   ['0.2', ['Open Charge Map als zweite Quelle für Ladestationen (mehr Auswahl, doppelte werden zusammengeführt)', 'Guthaben je Anbieter: Anbieter mit Guthaben werden bevorzugt (z. B. iHunt)']],
