@@ -34,8 +34,9 @@ function availOf(l) {
   const total = (l.chargers || []).length;
   return { total, avail, occ, oos, unk, per: Object.values(per).sort((a, b) => b.kw - a.kw), at: Date.now(), known: total > 0 && unk < total, src: 'Ampwhere' };
 }
+const isDC = c => String(c.current_type || '').toLowerCase() === 'dc';   // Ampwhere schreibt mal 'dc', mal 'DC'
 function priceOf(l, dc) {
-  const cs = (l.chargers || []).filter(c => c.price?.value > 0 && (dc == null || (c.current_type === 'dc') === dc));
+  const cs = (l.chargers || []).filter(c => c.price?.value > 0 && (dc == null || isDC(c) === dc));
   if (!cs.length) return null;
   const best = cs.reduce((a, b) => (b.power > a.power || (b.power === a.power && b.price.value < a.price.value)) ? b : a);
   return { price: best.price.value, cur: best.price.currency || 'RON', perHour: best.price.value_per_h || 0, pre: best.price.value_pre || 0 };
@@ -47,7 +48,7 @@ function norm(l, prov) {
   const op = prov[l.provider_id]?.name || '';
   return {
     id: 'amp' + l.uid, ampUid: l.uid, name: l.name || op || 'Ladestation', brands: [op].filter(Boolean),
-    address: l.address || '', lat, lon, maxKW, dc: chs.some(c => c.current_type === 'dc'),
+    address: l.address || '', lat, lon, maxKW, dc: chs.some(isDC),
     connectors: chs.map(c => ({ type: c.connector?.type || '', kw: c.power, current: (c.current_type || '').toUpperCase(), n: 1 })),
     detourSec: null, detourM: null, availId: null, src: 'Ampwhere', sampled: true,
     avail: availOf(l), ampPrice: { dc: priceOf(l, true), ac: priceOf(l, false) }, ampCountry: l.country,
