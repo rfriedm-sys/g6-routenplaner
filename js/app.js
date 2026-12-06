@@ -5,9 +5,11 @@ import { obd } from './obd.js';
 import { Nav } from './nav.js';
 import { Stats } from './stats.js';
 import { officialStatus } from './official.js';
+import { makeLink, checkImport } from './transfer.js';
 
-export const VERSION = '0.6';
+export const VERSION = '0.6.1';
 const NEWS = [
+  ['0.6.1', ['Einstellungen auf ein anderes Gerät übertragen: Link erstellen (Einstellungen), im Auto öffnen, bestätigen – Schlüssel, Tarife, Guthaben und Adressbuch sind da']],
   ['0.6', ['Griechenland: offizielle Preise aller gemeldeten Ladestationen (EU-Pflichtdaten nach AFIR, inkl. MwSt., Grund- und Zeitpreise), täglich automatisch aktualisiert; fehlende Stationen werden ergänzt', 'Reihenfolge der Preise: eigener Stationspreis → offizieller Preis → Anbieter-Tarif → Open Charge Map']],
   ['0.5', ['Preise je Station (✎ Preis im Fahrplan), Nacht- und AC-Preise je Anbieter, Preise aus Open Charge Map automatisch', 'AC-Laden: Mindestleistung 11 oder 22 kW (auch AC), Ladezeit mit Onboard-Lader 11 kW; „auch AC“ in der Liste unterwegs (Hotel, über Nacht)']],
   ['0.4', ['Neue Navigationskarte (Test): dreht in Fahrtrichtung, geneigt, TomTom-Vektorkarte mit Verkehr; Umschalter Fahrtrichtung / Norden / Gesamt. Einschalten unter Einstellungen oder mit …/?beta=1']],
@@ -645,6 +647,21 @@ $('#inImport').onchange = async e => {
   try { const d = JSON.parse(await f.text()); for (const k of ['trips', 'charges', 'favorites', 'providers', 'vehicle', 'plan']) if (d[k]) S[k] = d[k]; save(); toast('Daten geladen'); renderSettings(); }
   catch { toast('Datei nicht lesbar'); }
 };
+// ---- Übertragung auf anderes Gerät ----
+let xferLink = '';
+$('#btnXfer').onclick = async () => {
+  xferLink = await makeLink($('#inXferKeys').checked);
+  const o = $('#xferOut'); o.value = xferLink; o.classList.remove('hidden');
+  $('#xferHint').classList.toggle('hidden', !$('#inXferKeys').checked);
+  ['#btnXferMail', '#btnXferCopy'].forEach(s => $(s).classList.remove('hidden'));
+  if (navigator.share) $('#btnXferShare').classList.remove('hidden');
+};
+$('#btnXferShare').onclick = () => navigator.share({ title: 'G6 Routenplaner – Einstellungen', url: xferLink }).catch(() => {});
+$('#btnXferMail').onclick = () => { location.href = 'mailto:?subject=' + encodeURIComponent('G6 Routenplaner – Einstellungen') + '&body=' + encodeURIComponent('Im Browser des Autos öffnen:\n\n' + xferLink); };
+$('#btnXferCopy').onclick = async () => {
+  try { await navigator.clipboard.writeText(xferLink); toast('Link kopiert'); }
+  catch { const o = $('#xferOut'); o.select(); document.execCommand('copy'); toast('Link kopiert'); }
+};
 function keyHint() { $('#keyHint').classList.toggle('hidden', TT.hasKey()); }
 
 // ---------------- Start ----------------
@@ -654,6 +671,8 @@ export const stats = new Stats();
 $('#ver').textContent = 'v' + VERSION + (S.navMap === 'gl' ? ' · Test-Karte' : '');
 S.favorites.forEach(f => { if (!f.kind) f.kind = 'fav'; if (!f.addr) f.addr = ''; });
 renderProvChips(); fillLists(); keyHint(); updateCarInfo(); refreshFx();
+checkImport((msg, ok) => { toast(msg); if (ok) { renderProvChips(); fillLists(); keyHint(); renderSettings(); $('#ver').textContent = 'v' + VERSION + (S.navMap === 'gl' ? ' · Test-Karte' : ''); } });
+window.addEventListener('hashchange', () => checkImport((msg, ok) => { toast(msg); if (ok) location.reload(); }));
 gpsOnce().then(drawMarkers);
 if (S.obd.autoConnect && obd.supported) obd.connect(false);
 // Bildschirm wach halten, solange die App offen ist

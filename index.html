@@ -244,6 +244,14 @@
     <div class="row mt"><label class="check"><input id="inUseFactor" type="checkbox"> Persönlichen Faktor aus „Mein Verbrauch“ verwenden</label><button id="btnVehReset" class="btn">Auf Startwerte zurücksetzen</button></div>
   </section>
   <section class="card">
+    <h2>Auf anderes Gerät übertragen</h2>
+    <p class="small muted">Erzeugt einen Link mit deinen Einstellungen: Schlüssel, Anbieter, Tarife, Guthaben, Stationspreise, Adressbuch, Fahrzeug. Schick ihn dir selbst (z. B. per Mail) und öffne ihn im Browser des Autos – dort einmal bestätigen, fertig. Fahrten und Ladevorgänge werden nicht übertragen.</p>
+    <label class="check"><input id="inXferKeys" type="checkbox" checked> Schlüssel (TomTom, Open Charge Map) mitschicken</label>
+    <div class="row mt"><button id="btnXfer" class="btn primary">Link erstellen</button><button id="btnXferShare" class="btn hidden">Teilen …</button><button id="btnXferMail" class="btn hidden">Per Mail</button><button id="btnXferCopy" class="btn hidden">Kopieren</button></div>
+    <textarea id="xferOut" class="hidden mt" rows="3" readonly style="width:100%;font-size:12px"></textarea>
+    <div class="small muted mt hidden" id="xferHint">Der Link enthält deine Schlüssel – wie ein Passwort behandeln und die Mail danach löschen.</div>
+  </section>
+  <section class="card">
     <h2>Dienste und Daten</h2>
     <div class="row"><button id="btnCheck" class="btn">Alle Dienste prüfen</button><button id="btnDiag" class="btn">Ladesuche testen</button><button id="btnExport" class="btn">Daten sichern</button><label class="btn">Daten laden<input id="inImport" type="file" accept=".json" hidden></label></div>
     <div id="checkOut" class="small mt"></div>
