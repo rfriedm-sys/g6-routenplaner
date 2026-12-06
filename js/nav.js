@@ -433,6 +433,7 @@ export class Nav {
       const minKW = $('#nearAC').checked ? 3 : 50;
       let cs = await TT.chargersNear(c, r, minKW);
       try { cs = TT.mergeSources(cs, await TT.chargersNearOCM(c, r, minKW)); } catch {}
+      try { const O = await import('./official.js'); await O.attachOfficial(cs); cs = TT.mergeSources(cs, await O.officialNear(c, r / 1000, minKW)); } catch {}
       const { providerOf } = await import('./store.js');
       cs.forEach(x => { x.prov = providerOf(x.name, x.brands); x.d = TT.dist(c, x); });
       cs = cs.filter(x => S.providers[x.prov.id]?.on !== false).sort((a, b) => a.d - b.d).slice(0, 15);

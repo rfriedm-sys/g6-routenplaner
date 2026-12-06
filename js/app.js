@@ -4,9 +4,11 @@ import { planFull, socProfile, chargeMinutes, stopCost } from './planner.js';
 import { obd } from './obd.js';
 import { Nav } from './nav.js';
 import { Stats } from './stats.js';
+import { officialStatus } from './official.js';
 
-export const VERSION = '0.5';
+export const VERSION = '0.6';
 const NEWS = [
+  ['0.6', ['Griechenland: offizielle Preise aller gemeldeten Ladestationen (EU-Pflichtdaten nach AFIR, inkl. MwSt., Grund- und Zeitpreise), täglich automatisch aktualisiert; fehlende Stationen werden ergänzt', 'Reihenfolge der Preise: eigener Stationspreis → offizieller Preis → Anbieter-Tarif → Open Charge Map']],
   ['0.5', ['Preise je Station (✎ Preis im Fahrplan), Nacht- und AC-Preise je Anbieter, Preise aus Open Charge Map automatisch', 'AC-Laden: Mindestleistung 11 oder 22 kW (auch AC), Ladezeit mit Onboard-Lader 11 kW; „auch AC“ in der Liste unterwegs (Hotel, über Nacht)']],
   ['0.4', ['Neue Navigationskarte (Test): dreht in Fahrtrichtung, geneigt, TomTom-Vektorkarte mit Verkehr; Umschalter Fahrtrichtung / Norden / Gesamt. Einschalten unter Einstellungen oder mit …/?beta=1']],
   ['0.3.1', ['Navigation: gezeichnete Abbiegepfeile (auch Kreisverkehr mit Ausfahrtnummer), Wegweiser mit Straßennummern und Zielorten, Fahrspurempfehlung']],
@@ -363,7 +365,7 @@ function chargerPopup(c, p, stopIdx) {
   const a = c.avail;
   div.innerHTML = `<b>${esc(c.name)}</b><br><span style="color:#666">${esc(c.address)}</span><br>${esc(c.prov.name)} · ${Math.round(c.maxKW)} kW · km ${fmtNum(c.offM / 1000, 0)}${c.detourM ? ' · Umweg ' + fmtNum(c.detourM / 1000) + ' km' : ''}` +
     (a?.known ? `<br><b style="color:${a.avail ? '#1a8a4a' : '#c33'}">${a.avail} von ${a.total} frei</b>` : '') +
-    (() => { const pr = priceFor(c); return pr.price ? `<br>${fmtNum(pr.price, 2)} ${pr.cur}/kWh <span style="color:#888">(${esc(pr.src)})</span>` : ''; })() +
+    (() => { const pr = priceFor(c); return pr.price ? `<br>${fmtNum(pr.price, 2)} ${pr.cur}/kWh${pr.text && pr.perSession != null ? ' ' + esc(pr.text) : ''} <span style="color:#888">(${esc(pr.src)})</span>` : ''; })() +
     `<div class="popBtns">${stopIdx == null ? '<button data-a="use">Als Ladestopp nehmen</button>' : '<button data-a="avoid">Diesen Stopp meiden</button>'}<button data-a="g">Google Maps</button></div>`;
   div.onclick = e => {
     const act = e.target.dataset.a; if (!act) return;
@@ -509,6 +511,7 @@ function renderObdLive() {
 // ---------------- Einstellungen ----------------
 const VEH = [['capacity', 'Nutzbare Akkukapazität (kWh)'], ['weight', 'Gewicht inkl. Insassen (kg)'], ['cwA', 'Luftwiderstand cw·A (m²)'], ['roll', 'Rollwiderstand'], ['eff', 'Antriebswirkungsgrad (0–1)'], ['recup', 'Rekuperation (0–1)'], ['base', 'Grundlast (kW)'], ['heat', 'Heizung je °C unter 20 °C (kW)'], ['maxKW', 'Max. Ladeleistung (kW)']];
 function renderSettings() {
+  officialStatus().then(h => { const el = $('#officialStatus'); if (el) el.innerHTML = h; });
   $('#inKey').value = S.tomtomKey;
   $('#inWarnSpeed').checked = S.warn.speed; $('#inWarnSpeed').onchange = e => { S.warn.speed = e.target.checked; save(); };
   $('#inSpeedTol').value = S.warn.speedTol; $('#inSpeedTol').onchange = e => { S.warn.speedTol = +e.target.value; save(); };

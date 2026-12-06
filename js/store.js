@@ -142,6 +142,13 @@ export function priceFor(c, at = Date.now()) {
     return { price: +t.price || 0, cur: t.cur || 'EUR', src };
   };
   if (own && own.price) return pick(own, 'eigener Stationspreis');
+  // Offizieller Ad-hoc-Preis der Station (AFIR-Meldung des Betreibers, inkl. MwSt.)
+  const o = c?.official;
+  if (o && (o.dc || o.ac)) {
+    const pr = ac ? (o.ac || o.dc) : (o.dc || o.ac);
+    const extra = [o.perSession ? `+ ${o.perSession.toFixed(2)} € je Ladevorgang` : '', o.perHour ? `+ ${o.perHour.toFixed(2)} €/h` : ''].filter(Boolean).join(' ');
+    return { price: pr, cur: 'EUR', src: o.src + (ac && o.ac ? ' · AC' : ''), text: extra, perSession: o.perSession || 0, perHour: o.perHour || 0 };
+  }
   // Dein Anbieter-Tarif hat Vorrang vor Community-Preisen; Open Charge Map füllt Lücken (z. B. „Andere“)
   const pid = c?.prov?.id || 'other', t = state.providers[pid] || state.providers.other;
   const name = (allProviders().find(p => p.id === pid)?.name || 'Andere') + '-Tarif';

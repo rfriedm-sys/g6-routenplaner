@@ -1,6 +1,7 @@
 // Ladestopp-Planer: wählt Ladestopps entlang einer Route nach Restakku, Verbrauch,
 // Ladeleistung, Lieblingsanbietern, Umweg und Belegung.
 import { S, providerOf, tariffOf, personalFactor, toDisplay, toEUR, priceFor, isAC } from './store.js';
+import { officialAlong, attachOfficial } from './official.js';
 import { chargersAlong, chargersBySampling, chargersOCM, mergeSources, searchLog, searchStats, availability, route as calcRoute, dist, consumptionAt } from './tomtom.js';
 
 export function curveKW(soc) {
@@ -28,7 +29,8 @@ export function stopCost(c, kWh, minutes, at = Date.now()) {
   const pr = priceFor(c, at), t = tariffOf(c?.prov?.id || 'other');
   const grid = kWh * (1 + (S.lossPct || 0) / 100);
   let cost = grid * (pr.price || 0);
-  if (t.block && minutes > (t.from || 0)) cost += (minutes - (t.from || 0)) * t.block;
+  if (pr.perSession != null) cost += (pr.perSession || 0) + (pr.perHour || 0) * minutes / 60;   // offizielle Station: Grund- und Zeitpreis
+  else if (t.block && minutes > (t.from || 0)) cost += (minutes - (t.from || 0)) * t.block;
   return { native: cost, cur: pr.cur, disp: toDisplay(cost, pr.cur), price: pr.price, src: pr.src };
 }
 
@@ -72,6 +74,11 @@ export async function loadChargers(rt, cum, minKW) {
     Promise.allSettled(segs.map(([a, b]) => chargersOCM(rt.points.slice(a, b + 1), opt))).then(settle),
   ]);
   let list = mergeSources(dedupe(tt), ocm);
+  // Offizielle AFIR-Daten (z. B. Griechenland): Preise anhängen und fehlende Stationen ergänzen
+  try {
+    await attachOfficial(list);
+    list = mergeSources(list, await officialAlong(rt.points, { minKW, maxKm: Math.max(S.plan.maxDetourKm, 2) }));
+  } catch (e) { errs.push('Offizielle Daten: ' + e.message); }
   const place = c => {
     if (c.idx == null) { c.idx = nearestIndex(rt.points, c); c.offM = cum.d[c.idx]; }
     c.prov = providerOf(c.name, c.brands);
@@ -91,6 +98,7 @@ export async function loadChargers(rt, cum, minKW) {
       try {
         const extra = await chargersBySampling(rt.points.slice(i0, (i1 < 0 ? rt.points.length : i1) + 1), { minKW, maxDetourKm: Math.max(S.plan.maxDetourKm, 3) });
         extra.forEach(place);
+        await attachOfficial(extra).catch(() => {});
         list = mergeSources(list, extra);
       } catch (e) { errs.push(e.message); }
     }

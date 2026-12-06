@@ -212,12 +212,18 @@
     <div id="ocmStatus" class="small mt"></div>
   </section>
   <section class="card">
+    <h2>Offizielle Preise (EU-Pflichtdaten)</h2>
+    <p class="small muted">Seit der EU-Verordnung AFIR müssen Betreiber Preise und Stationsdaten an eine staatliche Stelle melden. Wo ein Land diese Daten offen bereitstellt, lädt die App sie automatisch – jeden Tag frisch, ohne Schlüssel. Bisher: <b>Griechenland</b>. Rumänien, Bulgarien, Ungarn usw. folgen, sobald dort offene Daten erscheinen.</p>
+    <div id="officialStatus" class="small"></div>
+    <div class="row mt"><a class="btn" href="https://github.com/rfriedm-sys/g6-routenplaner/actions/workflows/prices.yml" target="_blank" rel="noopener">Jetzt aktualisieren (GitHub → „Run workflow“)</a></div>
+  </section>
+  <section class="card">
     <h2>Ladeanbieter und Tarife</h2>
     <p class="small muted">Preis je kWh in der Währung des Anbieters (z. B. 1,89 RON oder 0,59 €). Damit rechnet der Planer die Kosten jedes Stopps. ★ = bevorzugt, Haken = wird genutzt. Blockiergebühr je Minute ab der angegebenen Minute (0 = keine). Guthaben: Betrag auf deinem Konto beim Anbieter – solche Anbieter werden bevorzugt. AC-Preis: gilt an AC-Säulen (leer = normaler Preis). Nachtpreis: gilt im angegebenen Zeitfenster (z. B. 22:00–07:00).</p>
     <div style="overflow-x:auto"><table class="tbl" id="tariffTbl"></table></div>
     <p class="small muted mt">Suchbegriffe: Woran die App eine Station erkennt (Marke oder Teil des Namens, mit Komma getrennt). Beispiel: bei Eldrive „supernova“ eintragen, dann zählen alle Supernova-Lader zu Eldrive.</p>
     <label>Preise einzelner Stationen</label>
-    <p class="small muted">Weicht eine Station vom Anbieterpreis ab, im Fahrplan beim Stopp auf „✎ Preis“ tippen. Reihenfolge: eigener Stationspreis → dein Anbieter-Tarif (mit AC- und Nachtpreis) → Preis aus Open Charge Map (für Anbieter ohne eingetragenen Preis).</p>
+    <p class="small muted">Weicht eine Station vom Anbieterpreis ab, im Fahrplan beim Stopp auf „✎ Preis“ tippen. Reihenfolge: eigener Stationspreis → offizieller Stationspreis (z. B. Griechenland) → dein Anbieter-Tarif (mit AC- und Nachtpreis) → Preis aus Open Charge Map (für Anbieter ohne eingetragenen Preis).</p>
     <div id="stationPriceList" class="list"></div>
     <label>Eigenen Anbieter hinzufügen</label>
     <div class="row"><input id="newProvName" placeholder="Name, z. B. Nidec" style="flex:1"><input id="newProvWords" placeholder="Suchbegriffe, z. B. nidec, ev point" style="flex:2"><input id="newProvColor" type="color" value="#b07cd8" style="width:60px;flex:0 0 60px;padding:4px"><button id="btnAddProv" class="btn primary">+ Anbieter</button></div>
