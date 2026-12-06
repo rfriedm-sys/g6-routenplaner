@@ -692,7 +692,10 @@ app.quickGo = async f => {
   setDest({ name: f.name, lat: f.lat, lon: f.lon, addr: f.addr });
   app.routes = []; app.plans = [];
   await plan();
-  if (!app.plans[app.sel]) throw new Error(($('#planStatus').textContent || 'Keine Route gefunden').replace(/^Fehler: /, ''));
+  if (!app.plans[app.sel]) {
+    const m = ($('#planStatus').textContent || 'Keine Route gefunden').replace(/^Fehler: /, '');
+    throw new Error(/Akku/.test(m) ? 'Akkustand fehlt – oben „OBD verbinden“ oder unter „Planen“ eintragen.' : m);
+  }
   await nav.start(); showView('nav');
 };
 export const stats = new Stats();

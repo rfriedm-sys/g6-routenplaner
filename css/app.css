@@ -269,3 +269,5 @@ input[type=checkbox]{width:24px;height:24px;min-height:0;accent-color:var(--acc)
   header.top #obdChip{padding:4px 8px;font-size:12px}
 }
 .navStage .navSide #nextStop:empty{display:none}
+.navStage.idle{grid-template-columns:minmax(0,1fr)}
+.navStage.idle .navSide{display:none}

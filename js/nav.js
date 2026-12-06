@@ -393,7 +393,7 @@ export class Nav {
   }
 
   // ---------- Anzeige ----------
-  render() { this.renderIdle(); this.updateViewBtn(); $('#btnNavEnd').classList.toggle('hidden', !this.active); $('#btnReplan').classList.toggle('hidden', !this.active); $('#btnRepeat').classList.toggle('hidden', !this.active); this.renderInstr(); this.renderNext(); this.renderTiles(); this.renderDest(); this.renderTraffic(); }
+  render() { const st = $('#navStage'); if (st && st.classList.contains('idle') === this.active) { st.classList.toggle('idle', !this.active); setTimeout(() => this.map?.resize(), 60); } this.renderIdle(); this.updateViewBtn(); $('#btnNavEnd').classList.toggle('hidden', !this.active); $('#btnReplan').classList.toggle('hidden', !this.active); $('#btnRepeat').classList.toggle('hidden', !this.active); this.renderInstr(); this.renderNext(); this.renderTiles(); this.renderDest(); this.renderTraffic(); }
   renderInstr() {
     const box = $('#instr');
     const n = this.active && this.nextInstr();
