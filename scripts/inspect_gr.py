@@ -1,5 +1,6 @@
 # Einmalig: Aufbau der griechischen Ladedaten ansehen (schreibt eine kleine Probe ins Repo)
-import io, json, zipfile, urllib.request
+import io, json, os, zipfile, urllib.request
+os.makedirs('data', exist_ok=True)
 URLS = {
   'static': 'https://electrokinisi.yme.gov.gr/public/static_files/GR.IDRO.static.data.latest.json.zip',
   'dynamic': 'https://electrokinisi.yme.gov.gr/public/static_files/GR.IDRO.dynamic.data.latest.json.zip',
