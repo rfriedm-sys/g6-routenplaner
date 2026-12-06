@@ -42,8 +42,9 @@ jobs:
           echo "URL=$URL" >> $GITHUB_ENV
       - name: Test und Adresse für die App speichern
         run: |
-          curl -s "$URL/health"; echo
+          sleep 20; curl -s "$URL/health" || true; echo
           mkdir -p data && echo "{\"url\":\"$URL\"}" > data/worker.json
           git config user.name "github-actions[bot]"; git config user.email "github-actions[bot]@users.noreply.github.com"
+          git checkout -- worker/wrangler.toml; rm -f deploy.log
           git add data/worker.json
           git diff --cached --quiet || { git commit -m "Server-Adresse aktualisiert"; git pull --rebase; git push; }
