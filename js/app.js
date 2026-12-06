@@ -10,8 +10,9 @@ import { hasLive, liveAvail } from './ampwhere.js';
 import { startSync, push as syncPush, pull as syncPull, newSyncId, syncState } from './sync.js';
 import { serverHealth } from './server.js';
 
-export const VERSION = '0.8.2';
+export const VERSION = '0.8.3';
 const NEWS = [
+  ['0.8.3', ['Die drehbare Navigationskarte ist jetzt Standard (der Hinweis „Test-Karte“ entfällt). Die flache Karte bleibt als Ausweichlösung in den Einstellungen und springt automatisch ein, wenn ein Browser die drehbare nicht darstellen kann']],
   ['0.8.2', ['Ampwhere: DC-Preise aller Anbieter werden erkannt (OMV, PPC, Renovatio, MOL usw.)']],
   ['0.8.1', ['Anbieter-Tarife werden täglich automatisch mit den aktuellen Ampwhere-Preisen gefüllt (von Hand gesetzte Preise bleiben fest)', 'Fahrtrichtung: Karte dreht jetzt nach dem Straßenverlauf statt nach dem GPS-Kurs – kein Schrägstellen mehr in Kurven, Position liegt auf der Straße', 'Abweichung von der Route wird auf langen Geraden genauer erkannt']],
   ['0.8', ['„Unterwegs“ neu im Stil der XPENG-Navigation: Karte über die ganze Fläche, kompakte helle Abbiegekarte oben links mit Straßenschild, Fortschritt, Restzeit, Ankunft und Akku bei Ankunft', 'Passt sich an Vollbild, 2/3 und 1/3 des Bildschirms und an die Adressleiste an', 'Große Knöpfe unten links: Ende, Ton, Ansage, Neu planen, Ansicht, Lader', 'Ohne laufende Navigation: „Wohin?“ – Ziel aus Adressbuch oder letzten Zielen antippen, Route wird geplant und die Navigation startet sofort']],
@@ -715,11 +716,13 @@ app.quickGo = async f => {
 };
 export const stats = new Stats();
 { const q = new URLSearchParams(location.search).get('beta'); if (q === '1') { S.navMap = 'gl'; save(); } else if (q === '0') { S.navMap = 'leaflet'; save(); } }
-$('#ver').textContent = 'v' + VERSION + (S.navMap === 'gl' ? ' · Test-Karte' : '');
+// ab 0.8.3 ist die drehbare Karte Standard – einmalig auch für bestehende Einstellungen
+if (!S.glDefault) { S.glDefault = true; if (new URLSearchParams(location.search).get('beta') !== '0') S.navMap = 'gl'; save(); }
+$('#ver').textContent = 'v' + VERSION + (S.navMap !== 'gl' ? ' · flache Karte' : '');
 S.favorites.forEach(f => { if (!f.kind) f.kind = 'fav'; if (!f.addr) f.addr = ''; });
 renderProvChips(); fillLists(); keyHint(); updateCarInfo(); refreshFx();
 startSync(() => { renderProvChips(); fillLists(); keyHint(); toast('Einstellungen vom anderen Gerät übernommen'); });
-checkImport((msg, ok) => { toast(msg); if (ok) { syncPull().catch(() => {}); renderProvChips(); fillLists(); keyHint(); renderSettings(); $('#ver').textContent = 'v' + VERSION + (S.navMap === 'gl' ? ' · Test-Karte' : ''); } });
+checkImport((msg, ok) => { toast(msg); if (ok) { syncPull().catch(() => {}); renderProvChips(); fillLists(); keyHint(); renderSettings(); $('#ver').textContent = 'v' + VERSION + (S.navMap !== 'gl' ? ' · flache Karte' : ''); } });
 window.addEventListener('hashchange', () => checkImport((msg, ok) => { toast(msg); if (ok) location.reload(); }));
 gpsOnce().then(drawMarkers);
 if (S.obd.autoConnect && obd.supported) obd.connect(false);

@@ -24,7 +24,7 @@ export const DEFAULTS = {
   tomtomKey: '',
   ocmKey: '',
   navLang: 'en',          // Sprache der Ansagen und Abbiegehinweise: 'en' oder 'de'
-  navMap: 'leaflet',   // 'gl' = neue drehbare Karte (Test)
+  navMap: 'gl',        // 'gl' = drehbare Karte (Standard), 'leaflet' = flache Ausweichkarte
   navView: 'heading',
   theme: 'dark',
   vehicle: {
