@@ -10,8 +10,9 @@ import { hasLive, liveAvail } from './ampwhere.js';
 import { startSync, push as syncPush, pull as syncPull, newSyncId, syncState } from './sync.js';
 import { serverHealth } from './server.js';
 
-export const VERSION = '0.7.1';
+export const VERSION = '0.8';
 const NEWS = [
+  ['0.8', ['„Unterwegs“ neu im Stil der XPENG-Navigation: Karte über die ganze Fläche, kompakte helle Abbiegekarte oben links mit Straßenschild, Fortschritt, Restzeit, Ankunft und Akku bei Ankunft', 'Passt sich an Vollbild, 2/3 und 1/3 des Bildschirms und an die Adressleiste an', 'Große Knöpfe unten links: Ende, Ton, Ansage, Neu planen, Ansicht, Lader', 'Ohne laufende Navigation: „Wohin?“ – Ziel aus Adressbuch oder letzten Zielen antippen, Route wird geplant und die Navigation startet sofort']],
   ['0.7.1', ['Ansagen und Abbiegehinweise auf Englisch (umstellbar in Einstellungen → Warnungen unterwegs)', 'Abbiegehinweis neben der Karte statt darüber – die Karte bleibt frei', 'Karte von Hand verschoben oder gezoomt: nach 10 s automatisch wieder mitgeführt, sofort per „◎ Zentrieren“', 'Neuberechnung unterwegs robuster: keine Fehlalarme mehr in Unterführungen, keine Wendeschleifen durch falsche Fahrtrichtung im Stand', 'Zwischenziele per Kartenklick sind jetzt Durchfahrtspunkte ohne „Wegpunkt erreicht“-Ansage']],
   ['0.7', ['Ampwhere (mit Erlaubnis): Live-Belegung und Preise je Ladepunkt für Rumänien, Bulgarien, Griechenland, Ungarn, Moldau und Serbien – auch für iHunt, Eldrive, Renovatio usw.', 'Automatischer Abgleich der Einstellungen zwischen Mac, iPhone und Auto (verschlüsselt über deinen eigenen Server)']],
   ['0.6.2', ['Unterwegs: größere Karte, kompakte Abbiegeanzeige oben links, kleinere Schrift rechts', 'Übertragung: eigener Bestätigungsdialog (funktioniert auch, wenn der Auto-Browser Systemdialoge unterdrückt)']],
@@ -685,6 +686,15 @@ function keyHint() { $('#keyHint').classList.toggle('hidden', TT.hasKey()); }
 
 // ---------------- Start ----------------
 export const nav = new Nav(app);
+// Schnellstart aus „Unterwegs“: Ziel antippen → ab aktuellem Standort planen → Navigation starten
+app.quickGo = async f => {
+  setStart(null); app.vias = []; renderVias();
+  setDest({ name: f.name, lat: f.lat, lon: f.lon, addr: f.addr });
+  app.routes = []; app.plans = [];
+  await plan();
+  if (!app.plans[app.sel]) throw new Error(($('#planStatus').textContent || 'Keine Route gefunden').replace(/^Fehler: /, ''));
+  await nav.start(); showView('nav');
+};
 export const stats = new Stats();
 { const q = new URLSearchParams(location.search).get('beta'); if (q === '1') { S.navMap = 'gl'; save(); } else if (q === '0') { S.navMap = 'leaflet'; save(); } }
 $('#ver').textContent = 'v' + VERSION + (S.navMap === 'gl' ? ' · Test-Karte' : '');

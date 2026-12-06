@@ -103,33 +103,38 @@
 
 <!-- ================= UNTERWEGS ================= -->
 <main id="view-nav" class="view dark">
-  <div class="navbar">
-    <span id="navClock" class="clock">--:--</span>
-    <span id="navGps" class="muted small">GPS …</span>
-    <span class="grow"></span>
-    <button id="btnSound" class="btn">🔊 Ton an</button>
-    <button id="btnRepeat" class="btn">Ansage</button>
-    <button id="btnReplan" class="btn">Neu planen</button>
-    <button id="btnNavEnd" class="btn primary">Beenden</button>
-  </div>
-  <div id="navBanner" class="banner hidden"></div>
-  <div class="navGrid">
+  <div id="navStage" class="navStage">
     <div class="navMapWrap">
       <div id="navMap" class="map"></div>
-      <div class="mapBtns"><button class="btn" data-view-mode="heading">⬆ Fahrtrichtung</button><button class="btn" data-view-mode="north">N Norden</button><button class="btn" data-view-mode="overview">Gesamt</button><button id="btnRecenter" class="btn primary hidden">◎ Zentrieren</button></div>
+      <div class="navTL">
+        <div id="instr" class="ncard instr hidden"></div>
+        <div id="navIdle" class="ncard idle hidden"></div>
+        <div id="navBanner" class="banner hidden"></div>
+      </div>
+      <div class="navTR">
+        <div class="pill speed"><span id="tSpeed" class="v">–</span><span class="u">km/h</span><span id="tLimit"></span></div>
+        <div class="pill soc"><span id="tSoc" class="v">–</span><span id="tBat" class="u"></span></div>
+        <div id="nextPill" class="pill next hidden"></div>
+        <div class="pill tiny"><span id="navClock">--:--</span> · <span id="navGps">GPS …</span></div>
+        <div id="tRadar" class="pill tiny hidden"></div>
+      </div>
+      <div class="navBL">
+        <button id="btnNavEnd" class="fab end" title="Navigation beenden">✕<small>Ende</small></button>
+        <button id="btnSound" class="fab" title="Ton an/aus">🔊</button>
+        <button id="btnRepeat" class="fab" title="Ansage wiederholen">💬</button>
+        <button id="btnReplan" class="fab" title="Neu planen">↻</button>
+        <button id="btnViewCycle" class="fab" title="Ansicht: Fahrtrichtung / Norden / Gesamt">⬆</button>
+        <button id="btnRecenter" class="fab primary hidden" title="Zentrieren">◎</button>
+        <button id="btnNearJump" class="fab" title="Schnelllader in der Nähe">⚡</button>
+      </div>
     </div>
     <div class="navSide">
-      <div id="instr" class="instr hidden"></div>
       <div id="nextStop" class="tile"></div>
-      <div class="tiles">
-        <div class="tile"><div class="lbl">Tempo</div><div class="row" style="flex-wrap:nowrap;gap:12px"><div><div class="val" id="tSpeed">–</div><div class="small muted">km/h</div></div><div id="tLimit"></div></div><div class="small muted" id="tRadar"></div></div>
-        <div class="tile"><div class="lbl">Akku</div><div class="val" id="tSoc">–</div><div class="small" id="tBat"></div></div>
-      </div>
       <div id="destTile" class="tile"></div>
       <div id="trafficTile" class="tile"></div>
     </div>
   </div>
-  <section class="card dark">
+  <section id="nearSection" class="card dark">
     <h2 class="up">Schnelllader mit Belegung</h2>
     <div class="row">
       <button class="btn on" data-near="here">Hier · 25 km</button>

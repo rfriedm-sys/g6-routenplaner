@@ -5,7 +5,7 @@ import { planFull } from './planner.js';
 import { obd } from './obd.js';
 import { $, $$, esc, fmtTime, fmtDur, fmtNum, toast, gmaps } from './util.js';
 import { slotsHTML, lastCar, addVia, showView, plan as planAgain } from './app.js';
-import { maneuverSVG, signpost, lanesHTML } from './maneuver.js';
+import { maneuverSVG, signpost, lanesHTML, roadShield } from './maneuver.js';
 import { LeafletNavMap, GLNavMap, loadMapLibre } from './navmap.js';
 const L = (de, en) => (S.navLang === 'de' ? de : en);   // Sprache der Ansagen
 
@@ -13,7 +13,19 @@ export class Nav {
   constructor(app) {
     this.app = app; this.active = false; this.sound = true; this.follow = true; this.spoken = new Set();
     this.nearMode = 'here';
-    $('#btnSound').onclick = () => { this.sound = !this.sound; $('#btnSound').textContent = this.sound ? '🔊 Ton an' : '🔇 Ton aus'; };
+    $('#btnSound').onclick = () => { this.sound = !this.sound; $('#btnSound').textContent = this.sound ? '🔊' : '🔇'; };
+    // Ansicht umschalten: Fahrtrichtung → Norden → Gesamt
+    $('#btnViewCycle').onclick = () => {
+      const cur = this.follow ? (S.navView || 'heading') : 'overview';
+      const nx = { heading: 'north', north: 'overview', overview: 'heading' }[cur];
+      clearTimeout(this.resumeT); this.pausedView = null; $('#btnRecenter').classList.add('hidden');
+      this.setView(nx); this.updateViewBtn();
+    };
+    $('#btnNearJump').onclick = () => $('#nearSection').scrollIntoView({ behavior: 'smooth' });
+    // Größe an Bildschirm und Adressleiste anpassen (Vollbild, 2/3, 1/3)
+    const fit = () => this.fitStage();
+    addEventListener('resize', fit); window.visualViewport?.addEventListener('resize', fit);
+    if (window.ResizeObserver) new ResizeObserver(fit).observe(document.body);
     $('#btnRepeat').onclick = () => { const n = this.nextInstr(); if (n) this.say(this.instrText(n.i, n.d)); };
     $('#btnReplan').onclick = () => this.replanFromHere('Neu geplant');
     $('#btnNavEnd').onclick = () => this.stop();
@@ -21,6 +33,7 @@ export class Nav {
       if (v !== 'overview') { S.navView = v; save(); this.follow = true; } else this.follow = false;
       $$('[data-view-mode]').forEach(b => b.classList.toggle('on', b.dataset.viewMode === v));
       if (v === 'overview') { if (this.route && this.map) this.map.overview(this.route.points); } else this.center();
+      this.updateViewBtn?.();
     };
     this.setView = setView;
     $$('[data-view-mode]').forEach(b => b.onclick = () => { clearTimeout(this.resumeT); this.pausedView = null; $('#btnRecenter').classList.add('hidden'); setView(b.dataset.viewMode); });
@@ -54,6 +67,7 @@ export class Nav {
   }
   refreshTiles() { this.map?.refresh(); }
   async show() {
+    window.scrollTo(0, 0); this.fitStage();
     await this.ensureMap();
     setTimeout(() => this.map.resize(), 60); setTimeout(() => { this.map.resize(); if (this.follow) this.center(); }, 400);
     if (!this.resizeHooked) { this.resizeHooked = true; addEventListener('resize', () => this.map?.resize()); }
@@ -147,6 +161,19 @@ export class Nav {
     if (this.active) this.track();
     if (this.follow) this.center();
     this.renderTiles(); this.renderInstr(); this.renderNext(); this.renderDest();
+  }
+  fitStage() {
+    const st = $('#navStage'); if (!st || !st.offsetParent) return;
+    const top = st.getBoundingClientRect().top + window.scrollY;
+    const h = Math.max(320, Math.round((window.visualViewport?.height || window.innerHeight) - top - 8));
+    if (st._h !== h) { st._h = h; st.style.height = h + 'px'; }
+    const w = st.clientWidth, cls = w >= 1100 ? 'w-l' : w >= 640 ? 'w-m' : 'w-s';
+    if (st._cls !== cls) { st.classList.remove('w-l', 'w-m', 's-s', 'w-s'); st.classList.add(cls); st._cls = cls; this.renderInstr(); }
+    clearTimeout(this._fitT); this._fitT = setTimeout(() => this.map?.resize(), 80);
+  }
+  updateViewBtn() {
+    const cur = this.follow ? (S.navView || 'heading') : 'overview';
+    $('#btnViewCycle').textContent = { heading: '⬆', north: 'N', overview: '⤢' }[cur];
   }
   recenter() {
     clearTimeout(this.resumeT); $('#btnRecenter').classList.add('hidden');
@@ -366,31 +393,71 @@ export class Nav {
   }
 
   // ---------- Anzeige ----------
-  render() { $('#btnNavEnd').classList.toggle('hidden', !this.active); $('#btnReplan').classList.toggle('hidden', !this.active); $('#btnRepeat').classList.toggle('hidden', !this.active); this.renderInstr(); this.renderNext(); this.renderTiles(); this.renderDest(); this.renderTraffic(); }
+  render() { this.renderIdle(); this.updateViewBtn(); $('#btnNavEnd').classList.toggle('hidden', !this.active); $('#btnReplan').classList.toggle('hidden', !this.active); $('#btnRepeat').classList.toggle('hidden', !this.active); this.renderInstr(); this.renderNext(); this.renderTiles(); this.renderDest(); this.renderTraffic(); }
   renderInstr() {
     const box = $('#instr');
     const n = this.active && this.nextInstr();
     if (!n) { box.classList.add('hidden'); return; }
     box.classList.remove('hidden');
-    const d = n.d >= 1000 ? fmtNum(n.d / 1000, n.d >= 10000 ? 0 : 1) + ' km' : (n.d < 30 ? 'jetzt' : Math.round(n.d / 10) * 10 + ' m');
-    // Fahrspuren: Abschnitt, der kurz vor dem Manöver liegt
+    const en = S.navLang !== 'de';
+    const dist = n.d < 30 ? `<span>${en ? 'Now' : 'Jetzt'}</span>` : n.d >= 1000 ? `${fmtNum(n.d / 1000, n.d >= 10000 ? 0 : 1)}<small>km</small>` : `${Math.round(n.d / 10) * 10}<small>m</small>`;
+    // Fahrspuren: Abschnitt kurz vor dem Manöver
     let lanes = null;
     if (n.d < 2500 && this.route.lanes?.length) {
       const sec = this.route.lanes.find(l => this.cumd[l.from] <= n.i.off + 30 && this.cumd[l.to] >= n.i.off - 400);
       if (sec) lanes = sec.lanes;
     }
-    const rb = n.i.rbExit ? `<div class="small">${n.i.rbExit}. Ausfahrt</div>` : '';
-    box.innerHTML = `<div class="instrMain">
-        <div class="mvr">${maneuverSVG(n.i)}</div>
-        <div class="grow"><div class="d">${d}</div><div class="m">${esc(n.i.msg)}</div>${rb}</div>
+    const light = svg => svg.replace(/#ffffff55/g, '#16181b33').replace(/#ffffff80|#ffffff70/g, '#16181b80').replace(/#fff(?![0-9a-f])/gi, '#16181b');
+    const shields = (n.i.road || '').split(/[\s/,]+/).filter(Boolean).slice(0, 2).map(roadShield).join('');
+    const street = n.i.street || n.i.sign || n.i.msg;
+    const rb = n.i.rbExit ? `<div class="rb">${en ? `Exit ${n.i.rbExit}` : `${n.i.rbExit}. Ausfahrt`}${n.i.sign ? ' · ' + esc(n.i.sign) : ''}</div>` : (n.i.sign && n.i.street ? `<div class="rb">${esc(n.i.sign)}</div>` : '');
+    // Fortschritt und Ankunft am Ziel (wie XPENG)
+    const end = this.cumd[this.cumd.length - 1] || 1;
+    const remM = Math.max(0, end - this.offM);
+    const charge = this.stops.reduce((a, s) => a + s.min * 60, 0);
+    const remS = this.remainingSec(end) + charge;
+    const arrSoc = this.plan?.arriveSoc;
+    const compact = $('#navStage')._cls === 'w-s';
+    box.innerHTML = `<div class="ninstr">
+        <div class="arrow">${light(maneuverSVG(n.i))}</div>
+        <div class="dist">${dist}</div>
+        <div class="nxt">${n.after && !compact ? `${en ? 'Next' : 'Danach'}${light(maneuverSVG(n.after, 26))}` : ''}</div>
+        <div class="road">${shields}<span>${esc(street)}</span></div>
+        ${rb}
       </div>
-      ${signpost(n.i)}
-      ${lanesHTML(lanes)}
-      ${n.after ? `<div class="n"><span class="mvrSmall">${maneuverSVG(n.after, 30)}</span> Danach: ${esc(n.after.msg)} · nach ${fmtNum((n.after.off - n.i.off) / 1000, 1)} km</div>` : ''}`;
+      ${lanes ? `<div class="lanesWrap">${lanesHTML(lanes)}</div>` : ''}
+      <div class="nprog"><i style="width:${Math.min(100, Math.round(this.offM / end * 100))}%"></i></div>
+      <div class="nmeta"><span>${fmtNum(remM / 1000, remM >= 10000 ? 0 : 1)} km · ${fmtDur(remS)}</span><b>${fmtTime(Date.now() + remS * 1000)}</b></div>
+      ${arrSoc != null && !compact ? `<div class="nsoc"><b>⚡ ${Math.round(arrSoc)} %</b> ${en ? 'on arrival' : 'bei Ankunft'}${this.stops.length ? ` · ${this.stops.length} ${en ? 'charging stop' + (this.stops.length > 1 ? 's' : '') : 'Ladestopp' + (this.stops.length > 1 ? 's' : '')}` : ''}</div>` : ''}`;
+    this.renderNextPill();
+  }
+  renderNextPill() {
+    const el = $('#nextPill'); const s = this.active && this.stops[0];
+    if (!s || $('#navStage')._cls === 'w-l') { el.classList.add('hidden'); return; }
+    el.classList.remove('hidden');
+    const dKm = Math.max(0, (s.routeOff - this.offM) / 1000), a = s.c.avail;
+    el.innerHTML = `<b>⚡ ${esc(s.c.name)}</b><span>${fmtNum(dKm, dKm >= 10 ? 0 : 1)} km · ${Math.round(this.socAt(s.routeOff))} % → ${s.target} %</span>${a?.known ? `<span class="${a.avail ? 'ok' : 'bad'}">${a.avail} / ${a.total} frei</span>` : ''}`;
+  }
+  // Ohne aktive Navigation: Schnellstart (geplante Route oder Ziel aus dem Adressbuch mit einem Tipp)
+  renderIdle() {
+    const el = $('#navIdle');
+    if (this.active) { el.classList.add('hidden'); return; }
+    el.classList.remove('hidden');
+    const p = this.app.plans?.[this.app.sel], dest = this.app.dest;
+    const places = [...(S.favorites || []), ...(S.recent || []).filter(r => !(S.favorites || []).some(f => Math.abs(f.lat - r.lat) < 1e-4 && Math.abs(f.lon - r.lon) < 1e-4))].slice(0, 8);
+    el.innerHTML = `<h3>${L('Wohin?', 'Where to?')}</h3><div class="qgo">
+      ${p && dest ? `<button class="go" data-go="plan">▶ ${L('Starten', 'Start')}: ${esc(dest.name.split(',')[0])}</button>` : ''}
+      ${places.map((f, i) => `<button data-qi="${i}" title="${esc(f.addr || f.name)}">${f.kind === 'fav' || f.kind === 'home' ? '★ ' : '🕘 '}${esc((f.name || '').split(',')[0])}</button>`).join('')}
+      </div>${places.length ? '' : `<div class="small">${L('Ziele im Adressbuch unter „Planen“ speichern – dann reicht hier ein Tipp.', 'Save places in the address book under “Planen” – then one tap here starts navigation.')}</div>`}`;
+    el.querySelector('[data-go]')?.addEventListener('click', () => this.start());
+    el.querySelectorAll('[data-qi]').forEach(b => b.onclick = async () => {
+      const f = places[+b.dataset.qi]; b.disabled = true; b.textContent = L('Plane …', 'Planning …');
+      try { await this.app.quickGo(f); } catch (e) { toast(e.message); } finally { this.render(); }
+    });
   }
   renderNext() {
     const el = $('#nextStop');
-    if (!this.active) { el.innerHTML = '<div class="lbl">Navigation</div><div class="small muted mt">Noch keine Route. Unter „Planen“ eine Route berechnen und „Navigation starten“ tippen – oder unten einen Lader mit „+ Stopp“ wählen.</div>'; return; }
+    if (!this.active) { el.innerHTML = ''; return; }
     const s = this.stops[0];
     if (!s) { el.innerHTML = '<div class="lbl">Ladestopps</div><div class="val" style="font-size:24px">Kein weiterer Ladestopp</div>'; return; }
     const dKm = Math.max(0, (s.routeOff - this.offM) / 1000);
