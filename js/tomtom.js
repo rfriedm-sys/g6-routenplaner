@@ -81,6 +81,7 @@ export async function route(locations, o = {}) {
     uphillEfficiency: String(veh.eff), downhillEfficiency: String(veh.recup),
     auxiliaryPowerInkW: String(+(veh.base + veh.heat * Math.max(0, 20 - (o.tempC ?? 15))).toFixed(2)),
   });
+  p.append('sectionType', 'speedLimit');
   if (o.maxSpeed) p.set('vehicleMaxSpeed', String(o.maxSpeed));
   if (o.avoidTolls) p.append('avoid', 'tollRoads');
   if (o.departAt) p.set('departAt', o.departAt);
@@ -101,6 +102,7 @@ export async function route(locations, o = {}) {
       legs: r.legs.map(l => ({ km: l.summary.lengthInMeters / 1000, sec: l.summary.travelTimeInSeconds, kWh: l.summary.batteryConsumptionInkWh ?? null })),
       points, legEnd,
       instructions: (r.guidance?.instructions || []).map(i => ({ off: i.routeOffsetInMeters, tsec: i.travelTimeInSeconds, msg: i.message, man: i.maneuver, street: i.street, road: (i.roadNumbers || []).join(' '), lat: i.point.latitude, lon: i.point.longitude, exit: i.exitNumber })),
+      limits: (r.sections || []).filter(s => s.sectionType === 'SPEED_LIMIT' && s.maxSpeedLimitInKmh).map(s => ({ from: s.startPointIndex, to: s.endPointIndex, kmh: s.maxSpeedLimitInKmh })),
       traffic: (r.sections || []).filter(s => s.sectionType === 'TRAFFIC').map(s => ({ from: s.startPointIndex, to: s.endPointIndex, delay: s.effectiveSpeedInKmh, cat: s.simpleCategory, sec: s.delayInSeconds || 0, mag: s.magnitudeOfDelay })),
     };
   });
@@ -326,4 +328,23 @@ export async function testOCM(k) {
   const r = await fetch(`https://api.openchargemap.io/v3/poi/?output=json&key=${encodeURIComponent(k)}&latitude=44.43&longitude=26.05&distance=3&distanceunit=KM&maxresults=5&verbose=false`);
   if (!r.ok) return { ok: false, msg: 'HTTP ' + r.status };
   const j = await r.json(); return { ok: Array.isArray(j), msg: Array.isArray(j) ? `${j.length} Stationen um Cotroceni` : 'unerwartete Antwort' };
+}
+
+// ---------- Land am Standort (für länderabhängige Funktionen) ----------
+export async function countryAt(p) {
+  try {
+    if (hasKey()) {
+      const j = await getJSON(`${TT}/search/2/reverseGeocode/${ll(p)}.json?key=${S.tomtomKey}`, {}, 'TomTom Suche');
+      return (j.addresses?.[0]?.address?.countryCode || '').toUpperCase() || null;
+    }
+    const j = await getJSON(`https://photon.komoot.io/reverse?lat=${p.lat}&lon=${p.lon}`, {}, 'Photon');
+    return (j.features?.[0]?.properties?.countrycode || '').toUpperCase() || null;
+  } catch { return null; }
+}
+// ---------- Feste Blitzer aus OpenStreetMap (nur wo erlaubt genutzt) ----------
+export async function speedCameras(points) {
+  const line = thin(points, 200).map(p => `${p.lat.toFixed(4)},${p.lon.toFixed(4)}`).join(',');
+  const q = `[out:json][timeout:30];node["highway"="speed_camera"](around:120,${line});out 2000;`;
+  const j = await getJSON('https://overpass-api.de/api/interpreter', { method: 'POST', body: 'data=' + encodeURIComponent(q) }, 'Overpass');
+  return (j.elements || []).map(e => ({ id: e.id, lat: e.lat, lon: e.lon, max: parseInt(e.tags?.maxspeed) || null }));
 }

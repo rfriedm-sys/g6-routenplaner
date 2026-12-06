@@ -52,6 +52,7 @@ export const DEFAULTS = {
   trips: [],       // {start,end,km,kWh,avgSpeed,temp,modelKWh,note}
   charges: [],     // {start,end,socFrom,socTo,kWh,lat,lon,provider,cost}
   obd: { autoConnect: true, deviceName: '' },
+  warn: { speed: true, speedTol: 5, radar: false, radarCountries: ['RO', 'BG'], preheat: true },
   customProviders: [],   // eigene Anbieter: {id, name, match:[], color}
 };
 

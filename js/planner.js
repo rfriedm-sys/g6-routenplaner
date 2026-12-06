@@ -199,7 +199,8 @@ export function planStops(rt, cum, chargers, ctx) {
     target = Math.max(target, Math.ceil(arriveSoc + 10));
     if (fx?.target) target = fx.target;
     target = Math.min(100, target);
-    const tempC = ctx.tempC ?? 15;
+    // Mit Vorwärmen (XPENG-Navigation) kommt der Akku warm an, sonst zählt die Außentemperatur
+    const tempC = S.warn?.preheat !== false ? 25 : (ctx.tempC ?? 15);
     const min = chargeMinutes(arriveSoc, target, pick.maxKW, tempC);
     const addKWh = (target - arriveSoc) / 100 * cap;
     const sc = stopCost(pick.prov.id, addKWh, min);

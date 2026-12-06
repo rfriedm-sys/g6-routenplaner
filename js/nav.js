@@ -70,11 +70,13 @@ export class Nav {
     this.t2 = setInterval(() => this.availCheck(), 180000);
     this.t3 = setInterval(() => this.trafficCheck(), 300000);
     setTimeout(() => this.availCheck(), 5000);
+    clearInterval(this.t4); this.t4 = setInterval(() => this.updateCountry(), 180000);
+    this.updateCountry(); this.loadCams();
     this.say(p.stops.length ? `Navigation gestartet. Erster Ladestopp: ${p.stops[0].c.name}.` : 'Navigation gestartet.');
     this.render(); this.center();
   }
   stop() {
-    this.active = false; clearInterval(this.t1); clearInterval(this.t2); clearInterval(this.t3);
+    this.active = false; clearInterval(this.t1); clearInterval(this.t2); clearInterval(this.t3); clearInterval(this.t4);
     this.layer?.clearLayers(); $('#instr').classList.add('hidden'); $('#navBanner').classList.add('hidden');
     this.say('Navigation beendet.'); this.render(); showView('plan');
   }
@@ -88,6 +90,7 @@ export class Nav {
     const total = rt.kWh || stops.reduce((a, s) => a, 0) || (rt.km * 0.2);
     this.kWhPerM = total / Math.max(1, d[d.length - 1]);
     this.instr = (rt.instructions || []).slice().sort((a, b) => a.off - b.off);
+    this.projectCams();
     this.drawRoute();
   }
   nearest(p, from, to) {
@@ -104,6 +107,7 @@ export class Nav {
     L.polyline(ll, { color: '#1b3a66', weight: 11, opacity: .9 }).addTo(this.layer);
     L.polyline(ll, { color: '#4c8dff', weight: 7 }).addTo(this.layer);
     this.stops.forEach((s, i) => L.marker([s.c.lat, s.c.lon], { icon: L.divIcon({ className: '', html: `<div class="pin" style="background:${s.c.prov.color}">${i + 1}</div>`, iconSize: [30, 30], iconAnchor: [15, 15] }) }).addTo(this.layer).bindPopup(`<b>${esc(s.c.name)}</b><br>${Math.round(s.c.maxKW)} kW`));
+    if (this.radarAllowed()) (this.cams || []).filter(c => c.on).forEach(c => L.marker([c.lat, c.lon], { icon: L.divIcon({ className: '', html: '<div class="pin" style="background:#c33;width:24px;height:24px;font-size:12px">📷</div>', iconSize: [24, 24], iconAnchor: [12, 12] }) }).addTo(this.layer));
     if (this.dest) L.marker([this.dest.lat, this.dest.lon], { icon: L.divIcon({ className: '', html: '<div class="pin" style="background:#222">🏁</div>', iconSize: [30, 30], iconAnchor: [15, 15] }) }).addTo(this.layer);
     this.me.addTo(this.layer);
   }
@@ -142,6 +146,7 @@ export class Nav {
       this.stops.shift(); this.lastSocCheck = { soc: obd.data.soc ?? next.target, off: this.offM, t: Date.now() };
       this.say(this.stops[0] ? `Weiter zum nächsten Ladestopp: ${this.stops[0].c.name}.` : 'Weiter zum Ziel.');
     }
+    this.checkSpeed(); this.checkCams(); this.checkPreheat();
     // Ansagen
     const n = this.nextInstr();
     if (n) for (const th of [1000, 300, 60]) {
@@ -265,6 +270,66 @@ export class Nav {
     b.querySelectorAll('[data-b]').forEach(el => el.onclick = () => { b.classList.add('hidden'); buttons[+el.dataset.b][1](); });
   }
 
+  // ---------- Warnungen: Tempolimit, Blitzer, Vorwärmen ----------
+  async updateCountry() { if (this.gps) { const c = await TT.countryAt(this.gps); if (c) { this.country = c; this.renderTiles(); } } }
+  radarAllowed() { return S.warn.radar && this.country && S.warn.radarCountries.includes(this.country); }
+  async loadCams() {
+    this.cams = [];
+    if (!S.warn.radar) return;
+    try { this.cams = await TT.speedCameras(this.route.points); this.projectCams(); this.drawRoute(); } catch {}
+  }
+  projectCams() {
+    if (!this.cams?.length || !this.cumd) return;
+    for (const c of this.cams) { const i = this.nearest(c, 0, this.route.points.length - 1); c.on = TT.dist(c, this.route.points[i]) < 60; c.routeOff = this.cumd[i]; }
+  }
+  checkCams() {
+    if (!this.radarAllowed() || !this.cams?.length) return;
+    for (const c of this.cams) {
+      if (!c.on) continue;
+      const d = c.routeOff - this.offM;
+      if (d < 0 || d > 900) continue;
+      for (const th of [800, 300]) {
+        const k = 'cam' + c.id + '@' + th;
+        if (d <= th && !this.spoken.has(k)) { this.spoken.add(k); this.say(`Blitzer in ${Math.round(d / 50) * 50} Metern${c.max ? ', erlaubt ' + c.max : ''}.`); return; }
+      }
+    }
+  }
+  currentLimit() {
+    const ls = this.route?.limits; if (!ls?.length) return null;
+    const l = ls.find(x => this.cumd[x.from] <= this.offM + 5 && this.offM <= this.cumd[x.to]);
+    return l ? { kmh: l.kmh, key: l.from } : null;
+  }
+  checkSpeed() {
+    const lim = this.currentLimit(); this.limit = lim?.kmh || null;
+    if (!S.warn.speed || !lim) return;
+    const v = obd.connected && obd.data.speed != null ? obd.data.speed : this.gps?.speed;
+    if (v == null) return;
+    if (v > lim.kmh + (S.warn.speedTol || 5)) {
+      this.overSince = this.overSince || Date.now();
+      const k = 'lim' + lim.key, last = this.limSaid?.[k] || 0;
+      if (Date.now() - this.overSince > 4000 && Date.now() - last > 60000) {
+        this.limSaid = { ...(this.limSaid || {}), [k]: Date.now() };
+        this.say(`Achtung, Tempolimit ${lim.kmh}.`);
+      }
+    } else this.overSince = null;
+  }
+  preheatLead(bt) { return bt == null ? 25 : bt < 5 ? 35 : bt < 15 ? 25 : bt < 22 ? 15 : 0; }
+  checkPreheat() {
+    if (S.warn.preheat === false) return;
+    const s = this.stops[0]; if (!s || s.arrived) return;
+    const bt = obd.data.batTMax ?? lastCar()?.batTMax ?? null;
+    const etaMin = this.remainingSec(s.routeOff) / 60, lead = this.preheatLead(bt);
+    if (!s.preAt && lead && etaMin <= lead && etaMin > 3) {
+      s.preAt = Date.now(); s.preT0 = bt;
+      this.say(`In etwa ${Math.round(etaMin)} Minuten Ladestopp ${s.c.name}. Jetzt die Station in der XPENG-Navigation als Ziel setzen, damit der Akku vorwärmt.`);
+      this.banner(`❄ <b>Akku vorwärmen:</b> ${esc(s.c.name)} jetzt in der <b>XPENG-Navigation</b> als Ziel setzen (Ankunft in ca. ${Math.round(etaMin)} min${bt != null ? ', Akku ' + Math.round(bt) + ' °C' : ''}).`, [['Ist gesetzt', () => {}]]);
+    } else if (s.preAt && !s.preWarned && bt != null && s.preT0 != null && Date.now() - s.preAt > 12 * 60000 && bt - s.preT0 < 2 && bt < 20) {
+      s.preWarned = true;
+      this.say('Der Akku wird nicht wärmer. Ist die Ladestation in der XPENG-Navigation als Ziel gesetzt?');
+      this.banner(`Akku wärmt nicht vor (${Math.round(s.preT0)} → ${Math.round(bt)} °C). Ladestation in der XPENG-Navigation als Ziel setzen.`, [['OK', () => {}]]);
+    }
+  }
+
   // ---------- Anzeige ----------
   render() { $('#btnNavEnd').classList.toggle('hidden', !this.active); $('#btnReplan').classList.toggle('hidden', !this.active); $('#btnRepeat').classList.toggle('hidden', !this.active); this.renderInstr(); this.renderNext(); this.renderTiles(); this.renderDest(); this.renderTraffic(); }
   renderInstr() {
@@ -292,6 +357,7 @@ export class Nav {
       <div class="huge">${fmtNum(dKm, dKm < 10 ? 1 : 0)} km</div>
       <div>${fmtTime(eta)} · Ankunft mit <b>${arr != null ? Math.round(arr) : Math.round(s.arriveSoc)} %</b>${arr == null ? ' <span class="small muted">(Plan)</span>' : ''}</div>
       <div class="small muted">laden auf ${s.target} % · ca. ${Math.round(s.min)} min · ${Math.round(s.c.maxKW)} kW${(lastCar()?.batTMax ?? 30) < 25 ? ` · ❄ vorwärmen ab ${fmtTime(eta - 25 * 60000)}` : ''}</div>
+      ${s.preAt && s.preT0 != null && (obd.data.batTMax ?? null) != null ? `<div class="small ${obd.data.batTMax - s.preT0 >= 2 ? 'ok' : 'warn'}">❄ Akku ${Math.round(s.preT0)} → ${Math.round(obd.data.batTMax)} °C ${obd.data.batTMax - s.preT0 >= 2 ? '↑ wärmt vor' : '… noch nicht wärmer'}</div>` : ''}
       ${a?.known ? `<div class="${a.avail ? 'ok' : 'bad'}" style="font-size:22px;font-weight:700">${a.avail} von ${a.total} frei <span class="small muted">· ${fmtTime(a.at)}</span></div>` : '<div class="small muted">Belegung unbekannt</div>'}
       <details class="mt"><summary class="small" style="color:var(--acc)">Alle Stopps bis zum Ziel (${this.stops.length + 1})</summary>${this.stops.map((x, i) => `<div class="small" style="padding:6px 0;border-bottom:1px solid #2a3039"><b>${i + 1}. ${esc(x.c.name)}</b> · km ${fmtNum((x.routeOff - this.offM) / 1000, 0)} · auf ${x.target} %${i === 0 ? '' : ` <button class="btn" style="min-height:32px;padding:2px 8px" data-skip="${i}">entfernen</button>`}</div>`).join('')}<div class="small" style="padding:6px 0">🏁 ${esc(this.dest?.name || '')}</div>
       <div class="row mt"><a class="btn" target="_blank" href="${gmaps(s.c, this.gps)}">Google Maps</a><button class="btn" id="btnStopAlt">Ausweichlader</button></div></details>`;
@@ -303,6 +369,9 @@ export class Nav {
     const d = obd.data;
     const sp = d.speed != null && obd.connected ? d.speed : this.gps?.speed;
     $('#tSpeed').textContent = sp != null ? Math.round(sp) : '–';
+    const lim = this.active ? (this.currentLimit()?.kmh ?? null) : null; const over = lim && sp != null && sp > lim + (S.warn.speedTol || 5);
+    $('#tLimit').innerHTML = lim ? `<div class="sign ${over ? 'over' : ''}">${lim}</div>` : '<div class="small muted">kein Limit</div>';
+    $('#tRadar').textContent = S.warn.radar ? (this.radarAllowed() ? `Blitzer-Warnung an${this.cams?.length ? ' · ' + this.cams.filter(c => c.on).length + ' an der Route' : ''}` : `Blitzer-Warnung aus${this.country ? ' (in ' + this.country + ' nicht erlaubt)' : ''}`) : '';
     const live = this.liveSoc();
     const lc = lastCar();
     $('#tSoc').textContent = live != null ? Math.round(live) + ' %' : (lc?.soc != null ? Math.round(lc.soc) + ' %' : '–');

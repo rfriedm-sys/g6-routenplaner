@@ -122,7 +122,7 @@
     <div class="navSide">
       <div id="nextStop" class="tile"></div>
       <div class="tiles">
-        <div class="tile"><div class="lbl">Tempo</div><div class="val" id="tSpeed">–</div><div class="small muted">km/h</div></div>
+        <div class="tile"><div class="lbl">Tempo</div><div class="row" style="flex-wrap:nowrap;gap:12px"><div><div class="val" id="tSpeed">–</div><div class="small muted">km/h</div></div><div id="tLimit"></div></div><div class="small muted" id="tRadar"></div></div>
         <div class="tile"><div class="lbl">Akku</div><div class="val" id="tSoc">–</div><div class="small" id="tBat"></div></div>
       </div>
       <div id="destTile" class="tile"></div>
@@ -185,6 +185,15 @@
     <p class="small muted">Der Browser des G6 liest den Adapter direkt per Bluetooth: Ladestand, Akkutemperatur, Spannung, Strom, Tempo, Kilometerstand und Ladestatus.</p>
     <div class="row"><button id="btnObdConnect" class="btn primary">Verbinden</button><button id="btnObdDisconnect" class="btn">Trennen</button><label class="check"><input id="inObdAuto" type="checkbox"> beim Öffnen automatisch verbinden</label></div>
     <div id="obdLive" class="obdLive mt"></div>
+  </section>
+  <section class="card">
+    <h2>Warnungen unterwegs</h2>
+    <label class="check"><input id="inWarnSpeed" type="checkbox"> Ansage bei Überschreiten des Tempolimits (Limits von TomTom)</label>
+    <div class="row mt"><label class="small" style="margin:0">Toleranz km/h</label><input id="inSpeedTol" type="number" min="0" max="20" style="max-width:120px"></div>
+    <label class="check"><input id="inPreheat" type="checkbox"> Vorwärmen: Erinnerung vor jedem Ladestopp und Ladezeiten mit warmem Akku rechnen</label>
+    <label class="check"><input id="inRadar" type="checkbox"> Blitzer-Ansagen (feste Blitzer aus OpenStreetMap)</label>
+    <div class="row mt"><label class="small" style="margin:0">nur in diesen Ländern (Ländercodes)</label><input id="inRadarCountries" style="max-width:220px"></div>
+    <p class="small muted mt">Blitzer-Warner sind in vielen Ländern verboten, u. a. in Deutschland (75 € und 1 Punkt), Ungarn, Serbien, Slowakei, Tschechien und Griechenland (ab 2.000 € und Fahrverbot). Erlaubt laut ADAC/Verkehrsportalen derzeit u. a. in Rumänien und Bulgarien – Stand selbst prüfen. Die App erkennt das Land am Standort und warnt nur in den eingetragenen Ländern.</p>
   </section>
   <section class="card">
     <h2>TomTom: Karte, Verkehr, Ladesäulen</h2>

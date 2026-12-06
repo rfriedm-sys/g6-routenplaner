@@ -5,8 +5,9 @@ import { obd } from './obd.js';
 import { Nav } from './nav.js';
 import { Stats } from './stats.js';
 
-export const VERSION = '0.2.3';
+export const VERSION = '0.3';
 const NEWS = [
+  ['0.3', ['Vorwärmen: Ansage zum richtigen Zeitpunkt (je nach Akkutemperatur), Kontrolle über OBD, ob der Akku warm wird; Ladezeiten mit warmem Akku', 'Tempolimit-Anzeige und Ansage bei Überschreitung (Limits von TomTom)', 'Blitzer-Ansagen (feste Blitzer aus OpenStreetMap), standardmäßig aus und nur in erlaubten Ländern (voreingestellt RO, BG)']],
   ['0.2.3', ['Weiche Reserve: ein deutlich besserer oder günstigerer Lader kurz hinter der Reserve-Grenze kann gewählt werden (mit Hinweis)']],
   ['0.2.2', ['Zwischenstopps laden nur bis 80 %, wenn ohnehin noch ein Stopp folgt (schneller)']],
   ['0.2.1', ['Planer: Lücken in der Ladersuche werden per Umkreissuche geschlossen; notfalls Laden gleich am Start oder mit knapperer Reserve an einem starken Lader; „nicht erreichbar“ statt negativer Prozente']],
@@ -496,6 +497,11 @@ function renderObdLive() {
 const VEH = [['capacity', 'Nutzbare Akkukapazität (kWh)'], ['weight', 'Gewicht inkl. Insassen (kg)'], ['cwA', 'Luftwiderstand cw·A (m²)'], ['roll', 'Rollwiderstand'], ['eff', 'Antriebswirkungsgrad (0–1)'], ['recup', 'Rekuperation (0–1)'], ['base', 'Grundlast (kW)'], ['heat', 'Heizung je °C unter 20 °C (kW)'], ['maxKW', 'Max. Ladeleistung (kW)']];
 function renderSettings() {
   $('#inKey').value = S.tomtomKey;
+  $('#inWarnSpeed').checked = S.warn.speed; $('#inWarnSpeed').onchange = e => { S.warn.speed = e.target.checked; save(); };
+  $('#inSpeedTol').value = S.warn.speedTol; $('#inSpeedTol').onchange = e => { S.warn.speedTol = +e.target.value; save(); };
+  $('#inPreheat').checked = S.warn.preheat; $('#inPreheat').onchange = e => { S.warn.preheat = e.target.checked; save(); };
+  $('#inRadar').checked = S.warn.radar; $('#inRadar').onchange = e => { S.warn.radar = e.target.checked; save(); if (S.warn.radar) toast('Blitzer-Ansagen nur in: ' + S.warn.radarCountries.join(', ')); };
+  $('#inRadarCountries').value = S.warn.radarCountries.join(', '); $('#inRadarCountries').onchange = e => { S.warn.radarCountries = e.target.value.toUpperCase().split(/[,\s]+/).filter(x => /^[A-Z]{2}$/.test(x)); save(); };
   $('#inOcm').value = S.ocmKey || '';
   $('#inObdAuto').checked = S.obd.autoConnect;
   $('#tariffTbl').innerHTML = `<tr><th></th><th>Anbieter</th><th>nutzen</th><th>★</th><th>Preis/kWh</th><th>Währung</th><th>Blockier/min</th><th>ab Minute</th><th>Guthaben</th><th>Suchbegriffe</th></tr>` + allProviders().map(p => {
