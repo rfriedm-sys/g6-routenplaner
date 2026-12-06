@@ -5,8 +5,9 @@ import { obd } from './obd.js';
 import { Nav } from './nav.js';
 import { Stats } from './stats.js';
 
-export const VERSION = '0.3.1';
+export const VERSION = '0.4';
 const NEWS = [
+  ['0.4', ['Neue Navigationskarte (Test): dreht in Fahrtrichtung, geneigt, TomTom-Vektorkarte mit Verkehr; Umschalter Fahrtrichtung / Norden / Gesamt. Einschalten unter Einstellungen oder mit …/?beta=1']],
   ['0.3.1', ['Navigation: gezeichnete Abbiegepfeile (auch Kreisverkehr mit Ausfahrtnummer), Wegweiser mit Straßennummern und Zielorten, Fahrspurempfehlung']],
   ['0.3', ['Vorwärmen: Ansage zum richtigen Zeitpunkt (je nach Akkutemperatur), Kontrolle über OBD, ob der Akku warm wird; Ladezeiten mit warmem Akku', 'Tempolimit-Anzeige und Ansage bei Überschreitung (Limits von TomTom)', 'Blitzer-Ansagen (feste Blitzer aus OpenStreetMap), standardmäßig aus und nur in erlaubten Ländern (voreingestellt RO, BG)']],
   ['0.2.3', ['Weiche Reserve: ein deutlich besserer oder günstigerer Lader kurz hinter der Reserve-Grenze kann gewählt werden (mit Hinweis)']],
@@ -500,6 +501,7 @@ function renderSettings() {
   $('#inKey').value = S.tomtomKey;
   $('#inWarnSpeed').checked = S.warn.speed; $('#inWarnSpeed').onchange = e => { S.warn.speed = e.target.checked; save(); };
   $('#inSpeedTol').value = S.warn.speedTol; $('#inSpeedTol').onchange = e => { S.warn.speedTol = +e.target.value; save(); };
+  $('#inNavGL').checked = S.navMap === 'gl'; $('#inNavGL').onchange = e => { S.navMap = e.target.checked ? 'gl' : 'leaflet'; save(); toast('Wird beim nächsten Laden der Seite aktiv'); };
   $('#inPreheat').checked = S.warn.preheat; $('#inPreheat').onchange = e => { S.warn.preheat = e.target.checked; save(); };
   $('#inRadar').checked = S.warn.radar; $('#inRadar').onchange = e => { S.warn.radar = e.target.checked; save(); if (S.warn.radar) toast('Blitzer-Ansagen nur in: ' + S.warn.radarCountries.join(', ')); };
   $('#inRadarCountries').value = S.warn.radarCountries.join(', '); $('#inRadarCountries').onchange = e => { S.warn.radarCountries = e.target.value.toUpperCase().split(/[,\s]+/).filter(x => /^[A-Z]{2}$/.test(x)); save(); };
@@ -606,7 +608,8 @@ function keyHint() { $('#keyHint').classList.toggle('hidden', TT.hasKey()); }
 // ---------------- Start ----------------
 export const nav = new Nav(app);
 export const stats = new Stats();
-$('#ver').textContent = 'v' + VERSION;
+{ const q = new URLSearchParams(location.search).get('beta'); if (q === '1') { S.navMap = 'gl'; save(); } else if (q === '0') { S.navMap = 'leaflet'; save(); } }
+$('#ver').textContent = 'v' + VERSION + (S.navMap === 'gl' ? ' · Test-Karte' : '');
 S.favorites.forEach(f => { if (!f.kind) f.kind = 'fav'; if (!f.addr) f.addr = ''; });
 renderProvChips(); fillLists(); keyHint(); updateCarInfo(); refreshFx();
 gpsOnce().then(drawMarkers);

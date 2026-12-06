@@ -117,7 +117,7 @@
     <div class="navMapWrap">
       <div id="navMap" class="map"></div>
       <div id="instr" class="instr hidden"></div>
-      <div class="mapBtns"><button id="btnFollow" class="btn on">⬆ Folgen</button><button id="btnOverview" class="btn">Gesamt</button></div>
+      <div class="mapBtns"><button class="btn" data-view-mode="heading">⬆ Fahrtrichtung</button><button class="btn" data-view-mode="north">N Norden</button><button class="btn" data-view-mode="overview">Gesamt</button></div>
     </div>
     <div class="navSide">
       <div id="nextStop" class="tile"></div>
@@ -190,6 +190,7 @@
     <h2>Warnungen unterwegs</h2>
     <label class="check"><input id="inWarnSpeed" type="checkbox"> Ansage bei Überschreiten des Tempolimits (Limits von TomTom)</label>
     <div class="row mt"><label class="small" style="margin:0">Toleranz km/h</label><input id="inSpeedTol" type="number" min="0" max="20" style="max-width:120px"></div>
+    <label class="check"><input id="inNavGL" type="checkbox"> Neue Navigationskarte (dreht in Fahrtrichtung, geneigt, TomTom-Vektorkarte) – <b>Test</b></label>
     <label class="check"><input id="inPreheat" type="checkbox"> Vorwärmen: Erinnerung vor jedem Ladestopp und Ladezeiten mit warmem Akku rechnen</label>
     <label class="check"><input id="inRadar" type="checkbox"> Blitzer-Ansagen (feste Blitzer aus OpenStreetMap)</label>
     <div class="row mt"><label class="small" style="margin:0">nur in diesen Ländern (Ländercodes)</label><input id="inRadarCountries" style="max-width:220px"></div>

@@ -23,6 +23,8 @@ export const PROVIDERS = [
 export const DEFAULTS = {
   tomtomKey: '',
   ocmKey: '',
+  navMap: 'leaflet',   // 'gl' = neue drehbare Karte (Test)
+  navView: 'heading',
   theme: 'dark',
   vehicle: {
     name: 'XPENG G6 AWD Performance (2025)',

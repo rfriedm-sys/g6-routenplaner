@@ -81,6 +81,7 @@ export function signpost(i) {
   const roads = (i.road || '').split(/[ ,/]+/).filter(Boolean);
   const dest = i.sign || '';
   if (!roads.length && !dest && !i.exit) return '';
+  if (!dest && !i.exit) return `<div class="roadsOnly">${roads.map(roadShield).join('')}</div>`;
   const motorway = roads.some(r => /^A\s?\d/i.test(r)) || /MOTORWAY|EXIT|FREEWAY/.test(i.man || '');
   return `<div class="signpost ${motorway ? 'mw' : ''}">
     ${i.exit ? `<span class="exitno">Ausfahrt ${esc(i.exit)}</span>` : ''}
