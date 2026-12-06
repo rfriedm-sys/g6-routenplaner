@@ -7,8 +7,9 @@ import { Stats } from './stats.js';
 import { officialStatus } from './official.js';
 import { makeLink, checkImport } from './transfer.js';
 
-export const VERSION = '0.6.1';
+export const VERSION = '0.6.2';
 const NEWS = [
+  ['0.6.2', ['Unterwegs: größere Karte, kompakte Abbiegeanzeige oben links, kleinere Schrift rechts', 'Übertragung: eigener Bestätigungsdialog (funktioniert auch, wenn der Auto-Browser Systemdialoge unterdrückt)']],
   ['0.6.1', ['Einstellungen auf ein anderes Gerät übertragen: Link erstellen (Einstellungen), im Auto öffnen, bestätigen – Schlüssel, Tarife, Guthaben und Adressbuch sind da']],
   ['0.6', ['Griechenland: offizielle Preise aller gemeldeten Ladestationen (EU-Pflichtdaten nach AFIR, inkl. MwSt., Grund- und Zeitpreise), täglich automatisch aktualisiert; fehlende Stationen werden ergänzt', 'Reihenfolge der Preise: eigener Stationspreis → offizieller Preis → Anbieter-Tarif → Open Charge Map']],
   ['0.5', ['Preise je Station (✎ Preis im Fahrplan), Nacht- und AC-Preise je Anbieter, Preise aus Open Charge Map automatisch', 'AC-Laden: Mindestleistung 11 oder 22 kW (auch AC), Ladezeit mit Onboard-Lader 11 kW; „auch AC“ in der Liste unterwegs (Hotel, über Nacht)']],

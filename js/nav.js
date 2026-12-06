@@ -378,12 +378,12 @@ export class Nav {
     const a = s.c.avail;
     const total = this.plan.stops.length, idx = total - this.stops.length + 1;
     el.innerHTML = `<div class="lbl">Nächster Ladestopp (${idx} von ${total})</div>
-      <div style="font-size:21px;font-weight:700;margin-top:4px"><span class="sw" style="display:inline-block;width:12px;height:12px;border-radius:50%;background:${s.c.prov.color}"></span> ${esc(s.c.name)}</div>
+      <div style="font-size:17px;font-weight:700;margin-top:2px"><span class="sw" style="display:inline-block;width:12px;height:12px;border-radius:50%;background:${s.c.prov.color}"></span> ${esc(s.c.name)}</div>
       <div class="huge">${fmtNum(dKm, dKm < 10 ? 1 : 0)} km</div>
       <div>${fmtTime(eta)} · Ankunft mit <b>${arr != null ? Math.round(arr) : Math.round(s.arriveSoc)} %</b>${arr == null ? ' <span class="small muted">(Plan)</span>' : ''}</div>
       <div class="small muted">laden auf ${s.target} % · ca. ${Math.round(s.min)} min · ${Math.round(s.c.maxKW)} kW${(lastCar()?.batTMax ?? 30) < 25 ? ` · ❄ vorwärmen ab ${fmtTime(eta - 25 * 60000)}` : ''}</div>
       ${s.preAt && s.preT0 != null && (obd.data.batTMax ?? null) != null ? `<div class="small ${obd.data.batTMax - s.preT0 >= 2 ? 'ok' : 'warn'}">❄ Akku ${Math.round(s.preT0)} → ${Math.round(obd.data.batTMax)} °C ${obd.data.batTMax - s.preT0 >= 2 ? '↑ wärmt vor' : '… noch nicht wärmer'}</div>` : ''}
-      ${a?.known ? `<div class="${a.avail ? 'ok' : 'bad'}" style="font-size:22px;font-weight:700">${a.avail} von ${a.total} frei <span class="small muted">· ${fmtTime(a.at)}</span></div>` : '<div class="small muted">Belegung unbekannt</div>'}
+      ${a?.known ? `<div class="${a.avail ? 'ok' : 'bad'}" style="font-size:17px;font-weight:700">${a.avail} von ${a.total} frei <span class="small muted">· ${fmtTime(a.at)}</span></div>` : '<div class="small muted">Belegung unbekannt</div>'}
       <details class="mt"><summary class="small" style="color:var(--acc)">Alle Stopps bis zum Ziel (${this.stops.length + 1})</summary>${this.stops.map((x, i) => `<div class="small" style="padding:6px 0;border-bottom:1px solid #2a3039"><b>${i + 1}. ${esc(x.c.name)}</b> · km ${fmtNum((x.routeOff - this.offM) / 1000, 0)} · auf ${x.target} %${i === 0 ? '' : ` <button class="btn" style="min-height:32px;padding:2px 8px" data-skip="${i}">entfernen</button>`}</div>`).join('')}<div class="small" style="padding:6px 0">🏁 ${esc(this.dest?.name || '')}</div>
       <div class="row mt"><a class="btn" target="_blank" href="${gmaps(s.c, this.gps)}">Google Maps</a><button class="btn" id="btnStopAlt">Ausweichlader</button></div></details>`;
     el.querySelectorAll('[data-skip]').forEach(b => b.onclick = () => { this.stops.splice(+b.dataset.skip, 1); this.reroute('Stopp entfernt'); });

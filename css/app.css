@@ -164,3 +164,27 @@ input[type=checkbox]{width:24px;height:24px;min-height:0;accent-color:var(--acc)
 .roadsOnly{display:flex;gap:6px;margin-top:8px}
 .priceEd{margin-top:8px;padding:10px;border:1px dashed var(--line);border-radius:10px}
 .tbl input[type=time]{min-width:96px}
+
+/* v0.6.2: größere Karte, kompakte Abbiegeanzeige, kleinere Schrift rechts */
+.navGrid{grid-template-columns:minmax(0,1fr) minmax(260px,330px);gap:10px}
+#navMap{height:calc(100vh - 150px);min-height:420px}
+.instr{right:auto;max-width:min(62%,560px);padding:8px 12px;border-radius:10px}
+.instr .d{font-size:28px} .instr .m{font-size:15px;line-height:1.25}
+.instr .n{font-size:12px;margin-top:4px;padding-top:4px}
+.instrMain{gap:10px}
+.mvr{flex:0 0 60px;height:60px;border-radius:10px}
+.mvr svg{width:46px;height:46px}
+.signpost{margin-top:6px;padding:4px 8px;gap:6px} .signpost .dest{font-size:15px} .signpost .exitno{font-size:13px}
+.lanes{margin-top:6px;padding:4px}
+.navSide{gap:8px}
+.navSide .tiles{gap:8px}
+.navSide .tile{padding:8px 10px}
+.navSide .tile .lbl{font-size:11px}
+.navSide .tile .val{font-size:28px}
+.navSide .tile .huge{font-size:32px}
+.navSide .tile .small,.navSide .tile{font-size:14px}
+.navSide #nextStop b{font-size:17px}
+.mapBtns .btn{min-height:38px;padding:6px 12px;font-size:14px}
+#view-nav .navbar .btn{min-height:40px;padding:6px 12px}
+#view-nav .clock{font-size:24px}
+@media (max-width:820px){ #navMap{height:60vh} .instr{max-width:calc(100% - 20px)} }

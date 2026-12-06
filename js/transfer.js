@@ -34,7 +34,15 @@ export async function checkImport(onDone) {
   try { d = await decode(m[1]); } catch { onDone?.('Übertragungs-Link ist unvollständig oder beschädigt.'); return; }
   const parts = [d.tomtomKey && 'TomTom-Schlüssel', d.ocmKey && 'Open-Charge-Map-Schlüssel', d.providers && 'Anbieter und Tarife',
     d.favorites?.length && `${d.favorites.length} Adressbuch-Einträge`, d.stationPrices && Object.keys(d.stationPrices).length && 'Stationspreise', d.vehicle && 'Fahrzeug'].filter(Boolean);
-  if (!confirm('Einstellungen von deinem anderen Gerät übernehmen?\n\n' + parts.join(', ') + '\n\nDie bisherigen Einstellungen in diesem Browser werden ersetzt (Fahrten und Ladevorgänge bleiben).')) { onDone?.('Übertragung abgebrochen.'); return; }
+  // eigener Dialog statt confirm(): manche Auto-Browser unterdrücken Systemdialoge
+  const ok = await new Promise(res => {
+    const box = document.createElement('div');
+    box.style.cssText = 'position:fixed;inset:0;z-index:4000;background:#000a;display:flex;align-items:center;justify-content:center;padding:20px';
+    box.innerHTML = `<div class="card" style="max-width:560px;width:100%"><h2>Einstellungen übernehmen?</h2><p>${parts.join(', ')}</p><p class="small muted">Die bisherigen Einstellungen in diesem Browser werden ersetzt. Fahrten und Ladevorgänge bleiben.</p><div class="row mt"><button class="btn primary" data-x="1">Übernehmen</button><button class="btn" data-x="0">Abbrechen</button></div></div>`;
+    box.querySelectorAll('[data-x]').forEach(b => b.onclick = () => { box.remove(); res(b.dataset.x === '1'); });
+    document.body.appendChild(box);
+  });
+  if (!ok) { onDone?.('Übertragung abgebrochen.'); return; }
   for (const k of KEYS) if (d[k] !== undefined) S[k] = d[k];
   save();
   onDone?.('Übernommen: ' + parts.join(', '), true);
