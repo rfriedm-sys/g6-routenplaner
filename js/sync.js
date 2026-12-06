@@ -4,7 +4,7 @@ import { S, save, onChange } from './store.js';
 import { serverUrl } from './server.js';
 
 export const SYNC_KEYS = ['tomtomKey', 'ocmKey', 'providers', 'customProviders', 'stationPrices', 'favorites', 'recent', 'plan', 'vehicle', 'warn',
-  'currency', 'homePrice', 'homeCur', 'navLang', 'navMap', 'navView', 'useFactor', 'lossPct'];
+  'ampAuto', 'currency', 'homePrice', 'homeCur', 'navLang', 'navMap', 'navView', 'useFactor', 'lossPct'];
 const enc = new TextEncoder(), dec = new TextDecoder();
 const hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
 const b64 = b => btoa(String.fromCharCode(...new Uint8Array(b)));

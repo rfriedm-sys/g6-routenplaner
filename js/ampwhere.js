@@ -100,3 +100,37 @@ export async function liveAvail(c, maxAge = TTL) {
   if (c.availId) { const TT = await import('./tomtom.js'); return TT.availability(c.availId, maxAge); }
   return c.avail || null;
 }
+
+/** Typische Preise je Anbieter aus Ampwhere (Median über alle Stationen eines Landes) */
+export async function ampProviderPrices(cc = 'ro') {
+  const { providerOf } = await import('./store.js');
+  const s = await load(cc, 10 * 60000);
+  const by = {};
+  for (const x of s.list) {
+    const pid = providerOf(x.name, x.brands).id; if (pid === 'other') continue;
+    const b = by[pid] = by[pid] || { dc: [], ac: [], ph: [], cur: null, n: 0 };
+    b.n++;
+    const d = x.ampPrice?.dc, a = x.ampPrice?.ac;
+    if (d?.price && x.maxKW >= 50) { b.dc.push(d.price); b.cur = b.cur || d.cur; if (d.perHour) b.ph.push(d.perHour); }
+    if (a?.price) { b.ac.push(a.price); b.cur = b.cur || a.cur; }
+  }
+  const med = v => { if (!v.length) return null; v.sort((p, q) => p - q); return v[Math.floor(v.length / 2)]; };
+  const out = {};
+  for (const [pid, b] of Object.entries(by)) if (b.dc.length || b.ac.length) out[pid] = { dc: med(b.dc), ac: med(b.ac), perHour: med(b.ph), cur: b.cur || 'RON', n: b.n, nDc: b.dc.length, min: b.dc.length ? Math.min(...b.dc) : null, max: b.dc.length ? Math.max(...b.dc) : null };
+  return out;
+}
+/** Anbieter-Tarife mit den aktuellen Ampwhere-Preisen füllen – außer bei Anbietern, die du von Hand festgelegt hast */
+export async function applyAmpTariffs(force = false) {
+  const { S, save } = await import('./store.js');
+  if (!force && (!S.ampAuto || Date.now() - (S.ampAt || 0) < 12 * 3600e3)) return null;
+  const pr = await ampProviderPrices('ro');
+  const changed = [];
+  for (const [pid, v] of Object.entries(pr)) {
+    const t = S.providers[pid]; if (!t || t.src === 'manual') continue;
+    const price = v.dc ?? v.ac; if (!price) continue;
+    if (t.price !== price || t.cur !== v.cur) changed.push(pid);
+    t.price = price; t.cur = v.cur; if (v.ac && v.dc) t.ac = v.ac; t.src = 'ampwhere';
+  }
+  S.ampAt = Date.now(); S.ampPrices = pr; save();
+  return { pr, changed };
+}

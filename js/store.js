@@ -58,7 +58,9 @@ export const DEFAULTS = {
   obd: { autoConnect: true, deviceName: '' },
   warn: { speed: true, speedTol: 5, radar: false, radarCountries: ['RO', 'BG'], preheat: true },
   customProviders: [],
-  sync: { id: '', on: false, t: 0 },   // Abgleich zwischen Geräten (verschlüsselt über eigenen Server)
+  sync: { id: '', on: false, t: 0 },
+  ampAuto: true,   // Anbieter-Tarife täglich aus Ampwhere übernehmen
+  ampAt: 0,   // Abgleich zwischen Geräten (verschlüsselt über eigenen Server)
   serverUrl: '',                        // leer = automatisch aus data/worker.json
   stationPrices: {},    // eigene Preise je Station: key 'lat,lon' → {name, provider, price, cur, ac, night:{price,from,to}, note, updated}   // eigene Anbieter: {id, name, match:[], color}
 };

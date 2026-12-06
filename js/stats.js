@@ -1,5 +1,5 @@
 // Mein Verbrauch: Fahrten und Ladevorgänge automatisch aus dem OBD erfassen
-import { S, save, personalFactor, tariffOf, providerOf, toDisplay, money } from './store.js';
+import { S, save, personalFactor, tariffOf, providerOf, toDisplay, money, priceFor } from './store.js';
 import { obd } from './obd.js';
 import { consumptionAt, temperatureAt, chargersNear, dist } from './tomtom.js';
 import { $, $$, esc, fmtNum, fmtTime, toast } from './util.js';
@@ -59,18 +59,25 @@ export class Stats {
     if (!c) return;
     const kWh = Math.max((d.kWhIn || 0) - c.kWhIn0, ((d.soc ?? c.socFrom) - c.socFrom) / 100 * S.vehicle.capacity);
     if (kWh < 0.5) return;
-    let prov = providerOf(''), name = '';
+    let prov = providerOf(''), name = '', station = null;
     if (c.pos) {
       try {
         const near = await chargersNear(c.pos, 400, c.maxKW > 25 ? 40 : 3);
         const best = near.sort((a, b) => dist(c.pos, a) - dist(c.pos, b))[0];
-        if (best) { prov = providerOf(best.name, best.brands); name = best.name; }
+        if (best) { prov = providerOf(best.name, best.brands); name = best.name; station = best; }
       } catch {}
     }
     const min = (Date.now() - c.start) / 60000;
-    const t = c.maxKW < 22 && prov.id === 'other' ? { price: S.homePrice, cur: S.homeCur, block: 0, from: 0 } : tariffOf(prov.id);
+    let t = c.maxKW < 22 && prov.id === 'other' ? { price: S.homePrice, cur: S.homeCur, block: 0, from: 0 } : tariffOf(prov.id);
+    // Preis der Station selbst (Ampwhere live, offizielle Daten, eigener Stationspreis) – sonst Anbieter-Tarif
+    if (station) {
+      try { const A = await import('./ampwhere.js'); await A.attachAmp([station]); } catch {}
+      station.prov = prov;
+      const pr = priceFor(station, c.start);
+      if (pr?.price) t = { price: pr.price, cur: pr.cur, block: pr.perSession != null ? 0 : t.block, from: t.from, perHour: pr.perHour || 0, perSession: pr.perSession || 0 };
+    }
     const grid = kWh * (1 + (S.lossPct || 0) / 100);
-    const cost = grid * (t.price || 0) + (t.block && min > t.from ? (min - t.from) * t.block : 0);
+    const cost = grid * (t.price || 0) + (t.block && min > t.from ? (min - t.from) * t.block : 0) + (t.perHour || 0) * min / 60 + (t.perSession || 0);
     S.charges.push({ start: c.start, end: Date.now(), socFrom: c.socFrom, socTo: d.soc, kWh: +kWh.toFixed(2), maxKW: Math.round(c.maxKW), provider: prov.id, name, lat: c.pos?.lat, lon: c.pos?.lon, cost: +cost.toFixed(2), cur: t.cur || 'EUR' });
     save(); toast(`Ladevorgang erfasst: ${fmtNum(kWh)} kWh${name ? ' · ' + name : ''}`);
   }

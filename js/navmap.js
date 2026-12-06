@@ -96,7 +96,7 @@ export class GLNavMap {
       // weich drehen: kürzeste Richtung, kleine Schritte
       let d = ((o.heading - this.bearing + 540) % 360) - 180;
       if (!this.turned) { this.bearing = o.heading; this.turned = true; }
-      else if (o.speed == null || o.speed >= 8) this.bearing = (this.bearing + d * 0.6 + 360) % 360;
+      else if ((o.speed == null || o.speed >= 5) && Math.abs(d) > 2) this.bearing = (this.bearing + d * 0.8 + 360) % 360;   // kleine Zitterer ignorieren
       this.map.easeTo({ center: [o.lon, o.lat], zoom, bearing: this.bearing, pitch: 50, padding: { top: Math.round(h * 0.38), bottom: 0, left: 0, right: 0 }, duration: 900, easing: t => t });
     } else {
       this.bearing = 0; this.turned = false;

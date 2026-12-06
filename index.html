@@ -226,6 +226,8 @@
   <section class="card">
     <h2>Ladeanbieter und Tarife</h2>
     <p class="small muted">Preis je kWh in der Währung des Anbieters (z. B. 1,89 RON oder 0,59 €). Damit rechnet der Planer die Kosten jedes Stopps. ★ = bevorzugt, Haken = wird genutzt. Blockiergebühr je Minute ab der angegebenen Minute (0 = keine). Guthaben: Betrag auf deinem Konto beim Anbieter – solche Anbieter werden bevorzugt. AC-Preis: gilt an AC-Säulen (leer = normaler Preis). Nachtpreis: gilt im angegebenen Zeitfenster (z. B. 22:00–07:00).</p>
+    <div class="row"><label class="check" style="margin:0"><input id="inAmpAuto" type="checkbox"> Preise täglich automatisch aus Ampwhere übernehmen</label><button id="btnAmpNow" class="btn">Jetzt aktualisieren</button></div>
+    <div id="ampInfo" class="small muted"></div>
     <div style="overflow-x:auto"><table class="tbl" id="tariffTbl"></table></div>
     <p class="small muted mt">Suchbegriffe: Woran die App eine Station erkennt (Marke oder Teil des Namens, mit Komma getrennt). Beispiel: bei Eldrive „supernova“ eintragen, dann zählen alle Supernova-Lader zu Eldrive.</p>
     <label>Preise einzelner Stationen</label>

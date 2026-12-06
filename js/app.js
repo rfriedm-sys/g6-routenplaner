@@ -10,8 +10,9 @@ import { hasLive, liveAvail } from './ampwhere.js';
 import { startSync, push as syncPush, pull as syncPull, newSyncId, syncState } from './sync.js';
 import { serverHealth } from './server.js';
 
-export const VERSION = '0.8';
+export const VERSION = '0.8.1';
 const NEWS = [
+  ['0.8.1', ['Anbieter-Tarife werden täglich automatisch mit den aktuellen Ampwhere-Preisen gefüllt (von Hand gesetzte Preise bleiben fest)', 'Fahrtrichtung: Karte dreht jetzt nach dem Straßenverlauf statt nach dem GPS-Kurs – kein Schrägstellen mehr in Kurven, Position liegt auf der Straße', 'Abweichung von der Route wird auf langen Geraden genauer erkannt']],
   ['0.8', ['„Unterwegs“ neu im Stil der XPENG-Navigation: Karte über die ganze Fläche, kompakte helle Abbiegekarte oben links mit Straßenschild, Fortschritt, Restzeit, Ankunft und Akku bei Ankunft', 'Passt sich an Vollbild, 2/3 und 1/3 des Bildschirms und an die Adressleiste an', 'Große Knöpfe unten links: Ende, Ton, Ansage, Neu planen, Ansicht, Lader', 'Ohne laufende Navigation: „Wohin?“ – Ziel aus Adressbuch oder letzten Zielen antippen, Route wird geplant und die Navigation startet sofort']],
   ['0.7.1', ['Ansagen und Abbiegehinweise auf Englisch (umstellbar in Einstellungen → Warnungen unterwegs)', 'Abbiegehinweis neben der Karte statt darüber – die Karte bleibt frei', 'Karte von Hand verschoben oder gezoomt: nach 10 s automatisch wieder mitgeführt, sofort per „◎ Zentrieren“', 'Neuberechnung unterwegs robuster: keine Fehlalarme mehr in Unterführungen, keine Wendeschleifen durch falsche Fahrtrichtung im Stand', 'Zwischenziele per Kartenklick sind jetzt Durchfahrtspunkte ohne „Wegpunkt erreicht“-Ansage']],
   ['0.7', ['Ampwhere (mit Erlaubnis): Live-Belegung und Preise je Ladepunkt für Rumänien, Bulgarien, Griechenland, Ungarn, Moldau und Serbien – auch für iHunt, Eldrive, Renovatio usw.', 'Automatischer Abgleich der Einstellungen zwischen Mac, iPhone und Auto (verschlüsselt über deinen eigenen Server)']],
@@ -530,6 +531,13 @@ $('#inSyncOn').onchange = async e => {
   renderSync();
 };
 $('#btnSyncNow').onclick = async () => { try { const ch = await syncPull(); await syncPush(); toast(ch ? 'Einstellungen vom anderen Gerät übernommen' : 'Abgeglichen'); if (ch) { renderProvChips(); fillLists(); keyHint(); renderSettings(); } } catch (e) { toast(e.message); } renderSync(); };
+async function ampRefresh(force) {
+  try {
+    const A = await import('./ampwhere.js'); const r = await A.applyAmpTariffs(force);
+    if (r) { renderProvChips(); if ($('#view-settings')?.classList.contains('on') || force) renderSettings(); if (force) toast(r.changed.length ? `Preise aktualisiert: ${r.changed.length} Anbieter` : 'Preise sind aktuell'); }
+  } catch (e) { if (force) toast('Ampwhere: ' + e.message); }
+}
+setTimeout(() => ampRefresh(false), 4000);   // beim Start (höchstens alle 12 h)
 function renderSettings() {
   renderSync();
   officialStatus().then(h => { const el = $('#officialStatus'); if (el) el.innerHTML = h; });
@@ -543,12 +551,13 @@ function renderSettings() {
   $('#inRadarCountries').value = S.warn.radarCountries.join(', '); $('#inRadarCountries').onchange = e => { S.warn.radarCountries = e.target.value.toUpperCase().split(/[,\s]+/).filter(x => /^[A-Z]{2}$/.test(x)); save(); };
   $('#inOcm').value = S.ocmKey || '';
   $('#inObdAuto').checked = S.obd.autoConnect;
-  $('#tariffTbl').innerHTML = `<tr><th></th><th>Anbieter</th><th>nutzen</th><th>★</th><th>Preis/kWh</th><th>Währung</th><th>AC/kWh</th><th>Nacht/kWh</th><th>Nacht von</th><th>bis</th><th>Blockier/min</th><th>ab Minute</th><th>Guthaben</th><th>Suchbegriffe</th></tr>` + allProviders().map(p => {
+  $('#tariffTbl').innerHTML = `<tr><th></th><th>Anbieter</th><th>nutzen</th><th>★</th><th>Preis/kWh</th><th>Währung</th><th>AC/kWh</th><th>Nacht/kWh</th><th>Nacht von</th><th>bis</th><th>Blockier/min</th><th>ab Minute</th><th>Guthaben</th><th>Ampwhere aktuell</th><th>Suchbegriffe</th></tr>` + allProviders().map(p => {
     const s = S.providers[p.id];
     const words = [...(p.custom ? p.match : []), ...(s.extra || [])].join(', ');
-    return `<tr data-p="${p.id}"><td><span class="cdot" style="display:inline-block;background:${p.color}"></span></td><td>${esc(p.name)}${p.custom ? ` <button class="btn" style="min-height:30px;padding:0 8px" data-delprov="${p.id}">✕</button>` : ''}</td><td><input type="checkbox" data-k="on" ${s.on ? 'checked' : ''}></td><td><input type="checkbox" data-k="fav" ${s.fav ? 'checked' : ''}></td><td><input type="number" step="0.01" min="0" data-k="price" value="${s.price || 0}"></td><td><select data-k="cur">${CURRENCIES.map(c => `<option ${c === (s.cur || 'EUR') ? 'selected' : ''}>${c}</option>`).join('')}</select></td><td><input type="number" step="0.01" min="0" data-k="ac" value="${s.ac || ''}" placeholder="–"></td><td><input type="number" step="0.01" min="0" data-k="nprice" value="${s.night?.price || ''}" placeholder="–"></td><td><input type="time" data-k="nfrom" value="${s.night?.from || '22:00'}"></td><td><input type="time" data-k="nto" value="${s.night?.to || '07:00'}"></td><td><input type="number" step="0.01" min="0" data-k="block" value="${s.block || 0}"></td><td><input type="number" data-k="from" value="${s.from || 0}"></td><td><input type="number" step="1" min="0" data-k="credit" value="${s.credit || 0}" title="Guthaben auf dem Konto – Anbieter wird dann bevorzugt"></td><td>${p.id === 'other' ? '' : `<input data-k="words" placeholder="${p.custom ? '' : esc(p.match.join(', '))}" value="${esc(words)}" style="min-width:150px">`}</td></tr>`;
+    return `<tr data-p="${p.id}"><td><span class="cdot" style="display:inline-block;background:${p.color}"></span></td><td>${esc(p.name)}${p.custom ? ` <button class="btn" style="min-height:30px;padding:0 8px" data-delprov="${p.id}">✕</button>` : ''}</td><td><input type="checkbox" data-k="on" ${s.on ? 'checked' : ''}></td><td><input type="checkbox" data-k="fav" ${s.fav ? 'checked' : ''}></td><td><input type="number" step="0.01" min="0" data-k="price" value="${s.price || 0}"></td><td><select data-k="cur">${CURRENCIES.map(c => `<option ${c === (s.cur || 'EUR') ? 'selected' : ''}>${c}</option>`).join('')}</select></td><td><input type="number" step="0.01" min="0" data-k="ac" value="${s.ac || ''}" placeholder="–"></td><td><input type="number" step="0.01" min="0" data-k="nprice" value="${s.night?.price || ''}" placeholder="–"></td><td><input type="time" data-k="nfrom" value="${s.night?.from || '22:00'}"></td><td><input type="time" data-k="nto" value="${s.night?.to || '07:00'}"></td><td><input type="number" step="0.01" min="0" data-k="block" value="${s.block || 0}"></td><td><input type="number" data-k="from" value="${s.from || 0}"></td><td><input type="number" step="1" min="0" data-k="credit" value="${s.credit || 0}" title="Guthaben auf dem Konto – Anbieter wird dann bevorzugt"></td><td class="small" style="white-space:nowrap">${(() => { const a = S.ampPrices?.[p.id]; const lab = s.src === 'manual' ? `<span class="warn">von Hand</span> <button class="btn" style="min-height:28px;padding:0 6px" data-unlock="${p.id}" title="wieder automatisch">↺</button>` : s.src === 'ampwhere' ? '<span class="ok">automatisch</span>' : ''; return a ? `${a.dc != null ? fmtNum(a.dc, 2) : '–'}${a.ac ? ' · AC ' + fmtNum(a.ac, 2) : ''} ${a.cur}${a.min != null && a.max !== a.min ? ` <span class="muted">(${fmtNum(a.min, 2)}–${fmtNum(a.max, 2)})</span>` : ''}<br>${lab}` : lab; })()}</td><td>${p.id === 'other' ? '' : `<input data-k="words" placeholder="${p.custom ? '' : esc(p.match.join(', '))}" value="${esc(words)}" style="min-width:150px">`}</td></tr>`;
   }).join('');
   $('#tariffTbl').onclick = e => {
+    const u = e.target.closest('[data-unlock]'); if (u) { S.providers[u.dataset.unlock].src = ''; save(); import('./ampwhere.js').then(A => A.applyAmpTariffs(true)).then(() => { renderSettings(); toast('Preis wird wieder automatisch aus Ampwhere übernommen'); }); return; }
     const d = e.target.closest('[data-delprov]'); if (!d) return;
     const id = d.dataset.delprov, p = S.customProviders.find(x => x.id === id);
     if (p && confirm(`Anbieter „${p.name}“ löschen?`)) { S.customProviders = S.customProviders.filter(x => x.id !== id); delete S.providers[id]; save(); renderSettings(); renderProvChips(); }
@@ -569,8 +578,13 @@ function renderSettings() {
       save(); return;
     }
     if (k === 'ac') { t.ac = e.target.value === '' ? 0 : +e.target.value; save(); return; }
-    t[k] = e.target.type === 'checkbox' ? e.target.checked : k === 'cur' ? e.target.value : +e.target.value; save(); renderProvChips();
+    t[k] = e.target.type === 'checkbox' ? e.target.checked : k === 'cur' ? e.target.value : +e.target.value;
+    if (k === 'price' || k === 'cur') t.src = 'manual';   // von Hand gesetzt: Automatik lässt diesen Anbieter in Ruhe
+    save(); renderProvChips();
   };
+  $('#inAmpAuto').checked = !!S.ampAuto; $('#inAmpAuto').onchange = e => { S.ampAuto = e.target.checked; save(); if (S.ampAuto) ampRefresh(true); };
+  $('#btnAmpNow').onclick = () => ampRefresh(true);
+  $('#ampInfo').textContent = S.ampAt ? `Stand ${new Date(S.ampAt).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })} – typischer Schnellladepreis (Mitte aller Stationen des Anbieters in Rumänien). Ein Preis, den du von Hand änderst, bleibt fest (↺ = wieder automatisch). An der einzelnen Station rechnet die App ohnehin mit deren Live-Preis.` : 'Noch nicht abgerufen.';
   renderStationPrices();
   $('#inLoss').value = S.lossPct; $('#inLoss').onchange = e => { S.lossPct = +e.target.value; save(); };
   $('#inHome').value = S.homePrice; $('#inHome').onchange = e => { S.homePrice = +e.target.value; save(); };

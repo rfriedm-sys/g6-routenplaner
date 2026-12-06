@@ -150,17 +150,46 @@ export class Nav {
     this.app.gps = this.gps;
     $('#navGps').textContent = `GPS ±${Math.round(c.accuracy)} m · Route: ${this.route?.source || '–'}`;
     // Fahrtrichtung: GPS-Kurs, sonst aus den letzten Positionen
-    if (c.heading != null && !isNaN(c.heading) && (this.gps.speed ?? 0) > 3) this.heading = c.heading;
-    else if (this.lastFix && TT.dist(this.lastFix, this.gps) > 15) {
+    if (c.heading != null && !isNaN(c.heading) && (this.gps.speed ?? 0) > 8) this.heading = c.heading;
+    else if ((this.gps.speed ?? 10) > 8 && this.lastFix && TT.dist(this.lastFix, this.gps) > 25) {
       const toR = Math.PI / 180, y = Math.sin((this.gps.lon - this.lastFix.lon) * toR) * Math.cos(this.gps.lat * toR);
       const x = Math.cos(this.lastFix.lat * toR) * Math.sin(this.gps.lat * toR) - Math.sin(this.lastFix.lat * toR) * Math.cos(this.gps.lat * toR) * Math.cos((this.gps.lon - this.lastFix.lon) * toR);
       this.heading = (Math.atan2(y, x) / toR + 360) % 360;
     }
     if (!this.lastFix || TT.dist(this.lastFix, this.gps) > 15) this.lastFix = { lat: this.gps.lat, lon: this.gps.lon };
-    this.map?.setMe(this.gps.lat, this.gps.lon, this.heading);
-    if (this.active) this.track();
+    let me = this.gps;
+    if (this.active) {
+      this.track();
+      // Auf der Route: Position auf die Straße legen und die Fahrtrichtung aus der Route nehmen –
+      // die ist ruhig und dreht genau an der Kreuzung (GPS-Kurs ist in Kurven verzögert und schräg)
+      const s = this.snap();
+      if (s && s.d < Math.max(25, (this.gps.acc || 10) * 0.8)) {
+        this.offM = this.cumd[s.a] + s.t * (this.cumd[s.a + 1] - this.cumd[s.a]);
+        this.heading = s.brg; me = { ...this.gps, lat: s.lat, lon: s.lon };
+      }
+    }
+    this.gpsShown = me;
+    this.map?.setMe(me.lat, me.lon, this.heading);
     if (this.follow) this.center();
     this.renderTiles(); this.renderInstr(); this.renderNext(); this.renderDest();
+  }
+  // Lot vom GPS-Punkt auf die Routenabschnitte um den aktuellen Punkt; Richtung des Abschnitts (Grad von Nord)
+  snap() {
+    const pts = this.route?.points, g = this.gps; if (!pts?.length || !g) return null;
+    const kx = 111320 * Math.cos(g.lat * Math.PI / 180), ky = 110540; let best = null;
+    for (let a = Math.max(0, this.offIdx - 2); a <= Math.min(pts.length - 2, this.offIdx + 2); a++) {
+      const A = pts[a], B = pts[a + 1];
+      const ax = (A.lon - g.lon) * kx, ay = (A.lat - g.lat) * ky, dx = (B.lon - A.lon) * kx, dy = (B.lat - A.lat) * ky, L2 = dx * dx + dy * dy;
+      if (L2 < 1) continue;
+      const tt = Math.max(0, Math.min(1, -(ax * dx + ay * dy) / L2)), px = ax + tt * dx, py = ay + tt * dy, d = Math.hypot(px, py);
+      if (!best || d < best.d) best = { d, a, t: tt, lat: g.lat + py / ky, lon: g.lon + px / kx, brg: (Math.atan2(dx, dy) * 180 / Math.PI + 360) % 360, rest: Math.sqrt(L2) * (1 - tt) };
+    }
+    // kurz vor dem Abschnittsende schon in die neue Richtung drehen (wie ein Navi)
+    if (best && best.rest < 8 && best.a + 2 < pts.length) {
+      const A = pts[best.a + 1], B = pts[best.a + 2], dx = (B.lon - A.lon) * kx, dy = (B.lat - A.lat) * ky;
+      if (dx * dx + dy * dy > 4) best.brg = (Math.atan2(dx, dy) * 180 / Math.PI + 360) % 360;
+    }
+    return best;
   }
   fitStage() {
     const st = $('#navStage'); if (!st || !st.offsetParent) return;
@@ -183,12 +212,15 @@ export class Nav {
   center() {
     if (!this.map || !this.gps) return;
     const v = obd.connected && obd.data.speed != null ? obd.data.speed : (this.gps.speed ?? null);
-    this.map.follow({ lat: this.gps.lat, lon: this.gps.lon, heading: this.heading, speed: v, mode: S.navView || 'heading', active: this.active });
+    const g = this.gpsShown || this.gps;
+    this.map.follow({ lat: g.lat, lon: g.lon, heading: this.heading, speed: v, mode: S.navView || 'heading', active: this.active });
   }
   track() {
     const pts = this.route.points;
     const i = this.nearest(this.gps, this.offIdx - 30, this.offIdx + 600);
-    const dev = TT.dist(this.gps, pts[i]);
+    // Abstand zur Straße (Lot auf den Abschnitt), nicht nur zum nächsten Stützpunkt – auf langen Geraden liegen die weit auseinander
+    const keep = this.offIdx; this.offIdx = i; const sn = this.snap(); this.offIdx = keep;
+    const dev = sn ? sn.d : TT.dist(this.gps, pts[i]);
     // Abweichung erst ab 60 m und 4 Messungen in Folge – Unterführungen/Brücken lassen GPS kurz springen
     if (dev < Math.max(60, 45 + (this.gps.acc || 0))) { this.offIdx = i; this.offM = this.cumd[i]; this.offCount = 0; }
     else if ((this.gps.acc || 99) < 40 && (this.gps.speed == null || this.gps.speed > 5)) {
