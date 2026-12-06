@@ -5,6 +5,7 @@ import { planFull } from './planner.js';
 import { obd } from './obd.js';
 import { $, $$, esc, fmtTime, fmtDur, fmtNum, toast, gmaps } from './util.js';
 import { slotsHTML, lastCar, addVia, showView, plan as planAgain } from './app.js';
+import { maneuverSVG, signpost, lanesHTML } from './maneuver.js';
 
 const arrowIcon = h => L.divIcon({ className: '', iconSize: [34, 34], iconAnchor: [17, 17],
   html: `<div style="width:34px;height:34px;transform:rotate(${h || 0}deg)"><svg viewBox="0 0 34 34" width="34" height="34"><path d="M17 2 L30 31 L17 24 L4 31 Z" fill="#4c8dff" stroke="#fff" stroke-width="2.5"/></svg></div>` });
@@ -337,10 +338,21 @@ export class Nav {
     const n = this.active && this.nextInstr();
     if (!n) { box.classList.add('hidden'); return; }
     box.classList.remove('hidden');
-    const arrow = { TURN_LEFT: '←', TURN_RIGHT: '→', KEEP_LEFT: '↖', KEEP_RIGHT: '↗', BEAR_LEFT: '↖', BEAR_RIGHT: '↗', SHARP_LEFT: '↙', SHARP_RIGHT: '↘', MAKE_UTURN: '↶', ROUNDABOUT_RIGHT: '↻', ROUNDABOUT_LEFT: '↺', ROUNDABOUT_CROSS: '↻', ROUNDABOUT_BACK: '↶', ARRIVE: '🏁', ARRIVE_LEFT: '🏁', ARRIVE_RIGHT: '🏁', WAYPOINT_REACHED: '⚡', WAYPOINT_LEFT: '⚡', WAYPOINT_RIGHT: '⚡' }[n.i.man] || '↑';
-    const d = n.d >= 1000 ? fmtNum(n.d / 1000, 1) + ' km' : Math.round(n.d / 10) * 10 + ' m';
-    box.innerHTML = `<div class="row" style="flex-wrap:nowrap;gap:14px"><div style="font-size:44px;line-height:1">${arrow}</div><div class="grow"><div class="d">${d}</div><div class="m">${esc(n.i.msg)}</div>${n.i.road || n.i.street ? `<div class="small" style="color:#7fb0ff">${esc([n.i.road, n.i.street].filter(Boolean).join(' · '))}</div>` : ''}</div></div>` +
-      (n.after ? `<div class="n">Danach: ${esc(n.after.msg)} · nach ${fmtNum((n.after.off - n.i.off) / 1000, 1)} km</div>` : '');
+    const d = n.d >= 1000 ? fmtNum(n.d / 1000, n.d >= 10000 ? 0 : 1) + ' km' : (n.d < 30 ? 'jetzt' : Math.round(n.d / 10) * 10 + ' m');
+    // Fahrspuren: Abschnitt, der kurz vor dem Manöver liegt
+    let lanes = null;
+    if (n.d < 2500 && this.route.lanes?.length) {
+      const sec = this.route.lanes.find(l => this.cumd[l.from] <= n.i.off + 30 && this.cumd[l.to] >= n.i.off - 400);
+      if (sec) lanes = sec.lanes;
+    }
+    const rb = n.i.rbExit ? `<div class="small">${n.i.rbExit}. Ausfahrt</div>` : '';
+    box.innerHTML = `<div class="instrMain">
+        <div class="mvr">${maneuverSVG(n.i)}</div>
+        <div class="grow"><div class="d">${d}</div><div class="m">${esc(n.i.msg)}</div>${rb}</div>
+      </div>
+      ${signpost(n.i)}
+      ${lanesHTML(lanes)}
+      ${n.after ? `<div class="n"><span class="mvrSmall">${maneuverSVG(n.after, 30)}</span> Danach: ${esc(n.after.msg)} · nach ${fmtNum((n.after.off - n.i.off) / 1000, 1)} km</div>` : ''}`;
   }
   renderNext() {
     const el = $('#nextStop');

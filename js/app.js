@@ -5,8 +5,9 @@ import { obd } from './obd.js';
 import { Nav } from './nav.js';
 import { Stats } from './stats.js';
 
-export const VERSION = '0.3';
+export const VERSION = '0.3.1';
 const NEWS = [
+  ['0.3.1', ['Navigation: gezeichnete Abbiegepfeile (auch Kreisverkehr mit Ausfahrtnummer), Wegweiser mit Straßennummern und Zielorten, Fahrspurempfehlung']],
   ['0.3', ['Vorwärmen: Ansage zum richtigen Zeitpunkt (je nach Akkutemperatur), Kontrolle über OBD, ob der Akku warm wird; Ladezeiten mit warmem Akku', 'Tempolimit-Anzeige und Ansage bei Überschreitung (Limits von TomTom)', 'Blitzer-Ansagen (feste Blitzer aus OpenStreetMap), standardmäßig aus und nur in erlaubten Ländern (voreingestellt RO, BG)']],
   ['0.2.3', ['Weiche Reserve: ein deutlich besserer oder günstigerer Lader kurz hinter der Reserve-Grenze kann gewählt werden (mit Hinweis)']],
   ['0.2.2', ['Zwischenstopps laden nur bis 80 %, wenn ohnehin noch ein Stopp folgt (schneller)']],

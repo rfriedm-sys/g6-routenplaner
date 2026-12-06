@@ -104,7 +104,7 @@ input[type=checkbox]{width:24px;height:24px;min-height:0;accent-color:var(--acc)
 .navMapWrap{position:relative}
 #navMap{height:500px}
 .instr{position:absolute;left:10px;top:10px;right:10px;z-index:500;background:#12161ccc;backdrop-filter:blur(6px);border-radius:12px;padding:12px 16px;border:1px solid #2e343e}
-.instr .d{font-size:34px;font-weight:800} .instr .m{font-size:20px;font-weight:600}
+.instr .d{font-size:38px;font-weight:800;line-height:1.05} .instr .m{font-size:19px;font-weight:600}
 .instr .n{font-size:14px;color:var(--mut);margin-top:6px;border-top:1px solid #2e343e;padding-top:6px}
 .mapBtns{position:absolute;left:10px;bottom:10px;z-index:500;display:flex;gap:6px}
 .navSide{display:flex;flex-direction:column;gap:10px}
@@ -148,3 +148,16 @@ input[type=checkbox]{width:24px;height:24px;min-height:0;accent-color:var(--acc)
 .sign{width:58px;height:58px;border-radius:50%;border:6px solid #d33;background:#fff;color:#111;font-weight:800;font-size:22px;display:flex;align-items:center;justify-content:center}
 .sign.over{animation:blink 1s infinite}
 @keyframes blink{50%{background:#d33;color:#fff}}
+
+.instr{background:#0f2747ee}
+.instrMain{display:flex;gap:14px;align-items:center}
+.mvr{flex:0 0 92px;height:92px;border-radius:12px;background:#1b4a86;display:flex;align-items:center;justify-content:center}
+.mvrSmall{display:inline-block;vertical-align:middle;background:#1b4a86;border-radius:6px;margin-right:4px}
+.signpost{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px;padding:8px 10px;border-radius:8px;background:#1f5fb8;border:2px solid #fff}
+.signpost.mw{background:#0f7a3c}
+.signpost .dest{font-weight:700;font-size:18px;color:#fff}
+.signpost .exitno{background:#fff;color:#111;font-weight:800;border-radius:4px;padding:2px 8px;font-size:15px}
+.shield{display:inline-block;font-weight:800;font-size:15px;padding:2px 8px;border-radius:5px;border:2px solid #fff}
+.lanes{display:flex;gap:4px;margin-top:10px;background:#0b1a2e;border-radius:8px;padding:6px;width:max-content}
+.lane{width:44px;height:44px;border-radius:6px;display:flex;align-items:center;justify-content:center;border:2px solid transparent}
+.lane.on{background:#1b4a86;border-color:#fff}
