@@ -296,8 +296,21 @@ function normOCM(x) {
     address: [a.AddressLine1, a.Town].filter(Boolean).join(', '), lat: a.Latitude, lon: a.Longitude,
     maxKW: kw, dc: cons.some(c => c.CurrentTypeID === 30) || kw > 43,
     connectors: cons.map(c => ({ type: c.ConnectionType?.Title || '', kw: c.PowerKW, current: c.CurrentTypeID === 30 ? 'DC' : 'AC', n: c.Quantity || 1 })),
+    ocmPrice: parseCost(x.UsageCost),
     detourSec: null, detourM: null, availId: null, src: 'OCM', sampled: true, ocmUrl: 'https://openchargemap.org/site/poi/details/' + x.ID,
   };
+}
+// Preistext von Open Charge Map in Zahl + Währung umwandeln, z. B. „1.65RON/kWh“, „0,59 €/kWh“, „2,55 lei/kWh“
+export function parseCost(t) {
+  if (!t) return null;
+  const s = String(t).replace(/\s+/g, ' ');
+  const m = s.match(/(\d+(?:[.,]\d+)?)\s*(RON|LEI|lei|EUR|€|eur)\s*(?:\/|per)?\s*kWh/i) || s.match(/(RON|LEI|EUR|€)\s*(\d+(?:[.,]\d+)?)\s*(?:\/|per)?\s*kWh/i);
+  if (!m) return null;
+  const num = parseFloat((/\d/.test(m[1]) ? m[1] : m[2]).replace(',', '.'));
+  const curRaw = (/\d/.test(m[1]) ? m[2] : m[1]).toUpperCase();
+  const cur = curRaw === 'LEI' || curRaw === 'RON' ? 'RON' : 'EUR';
+  if (!(num > 0 && num < (cur === 'RON' ? 10 : 2))) return null;
+  return { price: num, cur, text: s.slice(0, 80) };
 }
 export async function chargersOCM(points, o = {}) {
   if (!hasOCM()) return [];

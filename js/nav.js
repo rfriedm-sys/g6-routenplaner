@@ -1,5 +1,5 @@
 // Unterwegs: Abbiegehinweise, Live-Akku vom OBD, laufende Neuplanung der Ladestopps
-import { S, save } from './store.js';
+import { S, save, priceFor } from './store.js';
 import * as TT from './tomtom.js';
 import { planFull } from './planner.js';
 import { obd } from './obd.js';
@@ -24,6 +24,7 @@ export class Nav {
     this.setView = setView;
     $$('[data-view-mode]').forEach(b => b.onclick = () => setView(b.dataset.viewMode));
     $$('[data-view-mode]').forEach(b => b.classList.toggle('on', b.dataset.viewMode === (S.navView || 'heading')));
+    $('#nearAC').onchange = () => this.loadNear();
     $$('[data-near]').forEach(b => b.onclick = () => { this.nearMode = b.dataset.near; $$('[data-near]').forEach(x => x.classList.toggle('on', x === b)); this.loadNear(); });
     obd.addEventListener('data', () => this.renderTiles());
     setInterval(() => { $('#navClock').textContent = fmtTime(Date.now()); }, 5000);
@@ -429,8 +430,9 @@ export class Nav {
     list.innerHTML = '<div class="small muted mt">Suche Schnelllader …</div>';
     try {
       const r = this.nearMode === 'dest' ? 20000 : 25000;
-      let cs = await TT.chargersNear(c, r, 50);
-      try { cs = TT.mergeSources(cs, await TT.chargersNearOCM(c, r, 50)); } catch {}
+      const minKW = $('#nearAC').checked ? 3 : 50;
+      let cs = await TT.chargersNear(c, r, minKW);
+      try { cs = TT.mergeSources(cs, await TT.chargersNearOCM(c, r, minKW)); } catch {}
       const { providerOf } = await import('./store.js');
       cs.forEach(x => { x.prov = providerOf(x.name, x.brands); x.d = TT.dist(c, x); });
       cs = cs.filter(x => S.providers[x.prov.id]?.on !== false).sort((a, b) => a.d - b.d).slice(0, 15);
@@ -439,7 +441,7 @@ export class Nav {
       list.innerHTML = cs.map((x, i) => {
         const a = x.avail, col = !a?.known ? 'muted' : a.avail >= 2 ? 'ok' : a.avail === 1 ? 'warn' : 'bad';
         const arr = soc != null && this.nearMode === 'here' ? ` · an ca. ${Math.round(soc - x.d / 1000 * 1.3 * 0.2 / S.vehicle.capacity * 100)} %` : '';
-        return `<div class="item"><span class="cdot" style="background:${x.prov.color}"></span><div><b>${esc(x.name)}</b><div class="small muted">${esc(x.address)}</div><div class="small">${fmtNum(x.d / 1000, 1)} km Luftlinie · ${esc(x.prov.name)} · ${Math.round(x.maxKW)} kW${arr}</div>${a?.known ? `<div class="${col}" style="font-weight:700">● ${a.avail} von ${a.total} frei</div>` : '<div class="small muted">Belegung unbekannt</div>'}</div><button class="btn ${i === 0 ? 'on' : ''}" data-add="${i}">+ Stopp</button></div>`;
+        return `<div class="item"><span class="cdot" style="background:${x.prov.color}"></span><div><b>${esc(x.name)}</b><div class="small muted">${esc(x.address)}</div><div class="small">${fmtNum(x.d / 1000, 1)} km Luftlinie · ${esc(x.prov.name)} · ${Math.round(x.maxKW)} kW${x.dc || x.maxKW > 43 ? '' : ' AC'}${arr}${(() => { const pr = priceFor(x); return pr.price ? ` · ${fmtNum(pr.price, 2)} ${pr.cur}/kWh` : ''; })()}</div>${a?.known ? `<div class="${col}" style="font-weight:700">● ${a.avail} von ${a.total} frei</div>` : '<div class="small muted">Belegung unbekannt</div>'}</div><button class="btn ${i === 0 ? 'on' : ''}" data-add="${i}">+ Stopp</button></div>`;
       }).join('') || '<div class="small muted mt">Keine Schnelllader gefunden.</div>';
       list.querySelectorAll('[data-add]').forEach(b => b.onclick = () => this.addStop(cs[+b.dataset.add]));
     } catch (e) { list.innerHTML = `<div class="bad small mt">${esc(e.message)}</div>`; }

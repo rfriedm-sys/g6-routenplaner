@@ -1,12 +1,13 @@
-import { S, save, PROVIDERS, allProviders, addProvider, providerOf, tariffOf, personalFactor, DEFAULTS, CURRENCIES, money, refreshFx } from './store.js';
+import { S, save, PROVIDERS, allProviders, addProvider, priceFor, stationKey, isAC, providerOf, tariffOf, personalFactor, DEFAULTS, CURRENCIES, money, refreshFx } from './store.js';
 import * as TT from './tomtom.js';
 import { planFull, socProfile, chargeMinutes, stopCost } from './planner.js';
 import { obd } from './obd.js';
 import { Nav } from './nav.js';
 import { Stats } from './stats.js';
 
-export const VERSION = '0.4';
+export const VERSION = '0.5';
 const NEWS = [
+  ['0.5', ['Preise je Station (✎ Preis im Fahrplan), Nacht- und AC-Preise je Anbieter, Preise aus Open Charge Map automatisch', 'AC-Laden: Mindestleistung 11 oder 22 kW (auch AC), Ladezeit mit Onboard-Lader 11 kW; „auch AC“ in der Liste unterwegs (Hotel, über Nacht)']],
   ['0.4', ['Neue Navigationskarte (Test): dreht in Fahrtrichtung, geneigt, TomTom-Vektorkarte mit Verkehr; Umschalter Fahrtrichtung / Norden / Gesamt. Einschalten unter Einstellungen oder mit …/?beta=1']],
   ['0.3.1', ['Navigation: gezeichnete Abbiegepfeile (auch Kreisverkehr mit Ausfahrtnummer), Wegweiser mit Straßennummern und Zielorten, Fahrspurempfehlung']],
   ['0.3', ['Vorwärmen: Ansage zum richtigen Zeitpunkt (je nach Akkutemperatur), Kontrolle über OBD, ob der Akku warm wird; Ladezeiten mit warmem Akku', 'Tempolimit-Anzeige und Ansage bei Überschreitung (Limits von TomTom)', 'Blitzer-Ansagen (feste Blitzer aus OpenStreetMap), standardmäßig aus und nur in erlaubten Ländern (voreingestellt RO, BG)']],
@@ -362,6 +363,7 @@ function chargerPopup(c, p, stopIdx) {
   const a = c.avail;
   div.innerHTML = `<b>${esc(c.name)}</b><br><span style="color:#666">${esc(c.address)}</span><br>${esc(c.prov.name)} · ${Math.round(c.maxKW)} kW · km ${fmtNum(c.offM / 1000, 0)}${c.detourM ? ' · Umweg ' + fmtNum(c.detourM / 1000) + ' km' : ''}` +
     (a?.known ? `<br><b style="color:${a.avail ? '#1a8a4a' : '#c33'}">${a.avail} von ${a.total} frei</b>` : '') +
+    (() => { const pr = priceFor(c); return pr.price ? `<br>${fmtNum(pr.price, 2)} ${pr.cur}/kWh <span style="color:#888">(${esc(pr.src)})</span>` : ''; })() +
     `<div class="popBtns">${stopIdx == null ? '<button data-a="use">Als Ladestopp nehmen</button>' : '<button data-a="avoid">Diesen Stopp meiden</button>'}<button data-a="g">Google Maps</button></div>`;
   div.onclick = e => {
     const act = e.target.dataset.a; if (!act) return;
@@ -442,7 +444,8 @@ function renderSchedule() {
       <div class="small">${esc(c.prov.name)} · ${Math.round(c.maxKW)} kW · km ${fmtNum(s.offKm, 0)}${c.connectors.length ? ' · ' + c.connectors.length + ' Anschlüsse' : ''} · Quelle ${c.src === 'OCM' ? 'Open Charge Map' : c.src}${S.providers[c.prov.id]?.credit > 0 ? ' · <b class="ok">Guthaben ' + S.providers[c.prov.id].credit + ' ' + (S.providers[c.prov.id].cur || '') + '</b>' : ''}</div>
       ${s.detourMin > 1 ? `<div class="small">↪ ${fmtNum((c.detourM || 0) / 1000)} km neben der Strecke – Umweg ca. ${Math.round(s.detourMin)} min (in der Zeit enthalten)</div>` : ''}
       <div>Ankunft <b>${Math.round(s.arriveSoc)} %</b> → laden auf <select data-target="${i}">${opts.map(v => `<option ${v === s.target ? 'selected' : ''}>${v}</option>`).join('')}</select> % · ca. <b>${Math.round(s.min)} min</b></div>
-      <div class="small">${fmtNum(s.kWh)} kWh ≈ ${s.costNative ? money(s.costNative, s.cur) + (s.cur !== S.currency ? ' (' + money(s.cost) + ')' : '') : '– (Tarif in den Einstellungen eintragen)'} · ${esc(c.prov.name)}-Tarif</div>
+      <div class="small">${fmtNum(s.kWh)} kWh ≈ ${s.costNative ? money(s.costNative, s.cur) + (s.cur !== S.currency ? ' (' + money(s.cost) + ')' : '') : '– (Preis fehlt)'} · ${s.price ? fmtNum(s.price, 2) + ' ' + s.cur + '/kWh' : ''} <span class="muted">(${esc(s.priceSrc || '')})</span> <button class="btn small" style="margin:0;min-height:32px" data-pe-open="${i}">✎ Preis</button>${isAC(c) ? ' · <b>AC</b> (max. ' + (S.vehicle.acMaxKW || 11) + ' kW)' : ''}</div>
+      ${priceEditor(c, i)}
       ${s.eta ? preheatHint(s) : ''}
       <div class="avail" id="av${i}">${slotsHTML(c.avail)}</div>
       ${s.eta && Date.now() < s.eta - 10 * 60000 ? `<div class="small muted">Momentaufnahme – bis zur Ankunft um ${fmtTime(s.eta)} kann sich das ändern.</div>` : ''}
@@ -455,6 +458,14 @@ function renderSchedule() {
   $('#btnNavStart').onclick = () => { nav.start(); showView('nav'); };
   box.querySelectorAll('[data-target]').forEach(el => el.onchange = () => setTarget(+el.dataset.target, +el.value));
   box.querySelectorAll('[data-avoid]').forEach(el => el.onclick = () => avoidStop(+el.dataset.avoid));
+  box.querySelectorAll('[data-pe-open]').forEach(el => el.onclick = () => $('#pe' + el.dataset.peOpen).classList.toggle('hidden'));
+  box.querySelectorAll('[data-pesave]').forEach(el => el.onclick = () => {
+    const i = +el.dataset.pesave, c = p.stops[i].c, ed = $('#pe' + i), g = n => ed.querySelector(`[data-pe="${n}"]`).value;
+    if (!+g('price')) return toast('Preis eintragen.');
+    S.stationPrices[stationKey(c)] = { name: c.name + (c.address ? ', ' + c.address.split(',')[0] : ''), provider: c.prov.id, price: +g('price'), cur: g('cur'), ac: +g('ac') || 0, night: +g('nprice') ? { price: +g('nprice'), from: g('nfrom'), to: g('nto') } : null, updated: Date.now() };
+    save(); toast('Preis für ' + c.name + ' gespeichert'); plan({ keepRoutes: true, only: app.sel, reuse: true });
+  });
+  box.querySelectorAll('[data-pedel]').forEach(el => el.onclick = () => { delete S.stationPrices[stationKey(p.stops[+el.dataset.pedel].c)]; save(); plan({ keepRoutes: true, only: app.sel, reuse: true }); });
   box.querySelectorAll('[data-alts]').forEach(el => el.onclick = async () => {
     const i = +el.dataset.alts, box2 = $('#alts' + i); box2.classList.toggle('hidden');
     // Belegung der Ausweichlader nachladen
@@ -507,10 +518,10 @@ function renderSettings() {
   $('#inRadarCountries').value = S.warn.radarCountries.join(', '); $('#inRadarCountries').onchange = e => { S.warn.radarCountries = e.target.value.toUpperCase().split(/[,\s]+/).filter(x => /^[A-Z]{2}$/.test(x)); save(); };
   $('#inOcm').value = S.ocmKey || '';
   $('#inObdAuto').checked = S.obd.autoConnect;
-  $('#tariffTbl').innerHTML = `<tr><th></th><th>Anbieter</th><th>nutzen</th><th>★</th><th>Preis/kWh</th><th>Währung</th><th>Blockier/min</th><th>ab Minute</th><th>Guthaben</th><th>Suchbegriffe</th></tr>` + allProviders().map(p => {
+  $('#tariffTbl').innerHTML = `<tr><th></th><th>Anbieter</th><th>nutzen</th><th>★</th><th>Preis/kWh</th><th>Währung</th><th>AC/kWh</th><th>Nacht/kWh</th><th>Nacht von</th><th>bis</th><th>Blockier/min</th><th>ab Minute</th><th>Guthaben</th><th>Suchbegriffe</th></tr>` + allProviders().map(p => {
     const s = S.providers[p.id];
     const words = [...(p.custom ? p.match : []), ...(s.extra || [])].join(', ');
-    return `<tr data-p="${p.id}"><td><span class="cdot" style="display:inline-block;background:${p.color}"></span></td><td>${esc(p.name)}${p.custom ? ` <button class="btn" style="min-height:30px;padding:0 8px" data-delprov="${p.id}">✕</button>` : ''}</td><td><input type="checkbox" data-k="on" ${s.on ? 'checked' : ''}></td><td><input type="checkbox" data-k="fav" ${s.fav ? 'checked' : ''}></td><td><input type="number" step="0.01" min="0" data-k="price" value="${s.price || 0}"></td><td><select data-k="cur">${CURRENCIES.map(c => `<option ${c === (s.cur || 'EUR') ? 'selected' : ''}>${c}</option>`).join('')}</select></td><td><input type="number" step="0.01" min="0" data-k="block" value="${s.block || 0}"></td><td><input type="number" data-k="from" value="${s.from || 0}"></td><td><input type="number" step="1" min="0" data-k="credit" value="${s.credit || 0}" title="Guthaben auf dem Konto – Anbieter wird dann bevorzugt"></td><td>${p.id === 'other' ? '' : `<input data-k="words" placeholder="${p.custom ? '' : esc(p.match.join(', '))}" value="${esc(words)}" style="min-width:150px">`}</td></tr>`;
+    return `<tr data-p="${p.id}"><td><span class="cdot" style="display:inline-block;background:${p.color}"></span></td><td>${esc(p.name)}${p.custom ? ` <button class="btn" style="min-height:30px;padding:0 8px" data-delprov="${p.id}">✕</button>` : ''}</td><td><input type="checkbox" data-k="on" ${s.on ? 'checked' : ''}></td><td><input type="checkbox" data-k="fav" ${s.fav ? 'checked' : ''}></td><td><input type="number" step="0.01" min="0" data-k="price" value="${s.price || 0}"></td><td><select data-k="cur">${CURRENCIES.map(c => `<option ${c === (s.cur || 'EUR') ? 'selected' : ''}>${c}</option>`).join('')}</select></td><td><input type="number" step="0.01" min="0" data-k="ac" value="${s.ac || ''}" placeholder="–"></td><td><input type="number" step="0.01" min="0" data-k="nprice" value="${s.night?.price || ''}" placeholder="–"></td><td><input type="time" data-k="nfrom" value="${s.night?.from || '22:00'}"></td><td><input type="time" data-k="nto" value="${s.night?.to || '07:00'}"></td><td><input type="number" step="0.01" min="0" data-k="block" value="${s.block || 0}"></td><td><input type="number" data-k="from" value="${s.from || 0}"></td><td><input type="number" step="1" min="0" data-k="credit" value="${s.credit || 0}" title="Guthaben auf dem Konto – Anbieter wird dann bevorzugt"></td><td>${p.id === 'other' ? '' : `<input data-k="words" placeholder="${p.custom ? '' : esc(p.match.join(', '))}" value="${esc(words)}" style="min-width:150px">`}</td></tr>`;
   }).join('');
   $('#tariffTbl').onclick = e => {
     const d = e.target.closest('[data-delprov]'); if (!d) return;
@@ -526,8 +537,16 @@ function renderSettings() {
       if (cp) cp.match = w; else S.providers[pid].extra = w;
       save(); toast('Suchbegriffe gespeichert – gilt ab der nächsten Planung'); return;
     }
-    S.providers[pid][k] = e.target.type === 'checkbox' ? e.target.checked : k === 'cur' ? e.target.value : +e.target.value; save(); renderProvChips();
+    const t = S.providers[pid];
+    if (k === 'nprice' || k === 'nfrom' || k === 'nto') {
+      t.night = t.night || { from: '22:00', to: '07:00' };
+      if (k === 'nprice') t.night.price = e.target.value === '' ? 0 : +e.target.value; else t.night[k === 'nfrom' ? 'from' : 'to'] = e.target.value;
+      save(); return;
+    }
+    if (k === 'ac') { t.ac = e.target.value === '' ? 0 : +e.target.value; save(); return; }
+    t[k] = e.target.type === 'checkbox' ? e.target.checked : k === 'cur' ? e.target.value : +e.target.value; save(); renderProvChips();
   };
+  renderStationPrices();
   $('#inLoss').value = S.lossPct; $('#inLoss').onchange = e => { S.lossPct = +e.target.value; save(); };
   $('#inHome').value = S.homePrice; $('#inHome').onchange = e => { S.homePrice = +e.target.value; save(); };
   $('#selHomeCur').value = S.homeCur; $('#selHomeCur').onchange = e => { S.homeCur = e.target.value; save(); };
@@ -547,6 +566,26 @@ function renderSettings() {
   $('#countTbl').innerHTML = '<tr><th>Dienst</th><th>Abfragen heute</th></tr>' + (Object.entries(c).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<tr><td>${esc(k)}</td><td>${v}</td></tr>`).join('') || '<tr><td colspan="2" class="muted">noch keine</td></tr>');
   $('#news').innerHTML = NEWS.map(([v, l]) => `<b>v${v}</b><ul>${l.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`).join('');
   renderObdLive();
+}
+function renderStationPrices() {
+  const list = Object.entries(S.stationPrices || {});
+  $('#stationPriceList').innerHTML = list.map(([k, v]) => `<div class="item"><span class="cdot" style="background:#5fc4b8"></span><div><b>${esc(v.name || k)}</b><div class="small muted">${fmtNum(v.price, 2)} ${v.cur}/kWh${v.ac ? ' · AC ' + fmtNum(v.ac, 2) : ''}${v.night?.price ? ` · Nacht ${fmtNum(v.night.price, 2)} (${v.night.from}–${v.night.to})` : ''}${v.note ? ' · ' + esc(v.note) : ''} · Stand ${new Date(v.updated || Date.now()).toLocaleDateString('de-DE')}</div></div><button class="btn" data-delsp="${k}">✕</button></div>`).join('') || '<div class="small muted">Noch keine eigenen Stationspreise.</div>';
+  $('#stationPriceList').querySelectorAll('[data-delsp]').forEach(b => b.onclick = () => { delete S.stationPrices[b.dataset.delsp]; save(); renderStationPrices(); });
+}
+// Preis-Editor für eine Station (im Fahrplan)
+function priceEditor(c, i) {
+  const k = stationKey(c), v = S.stationPrices[k] || {}, pr = priceFor(c);
+  return `<div class="priceEd hidden" id="pe${i}">
+    <div class="grid3">
+      <div><label>Preis/kWh</label><input type="number" step="0.01" data-pe="price" value="${v.price || pr.price || ''}"></div>
+      <div><label>Währung</label><select data-pe="cur">${CURRENCIES.map(x => `<option ${x === (v.cur || pr.cur) ? 'selected' : ''}>${x}</option>`).join('')}</select></div>
+      <div><label>AC/kWh (optional)</label><input type="number" step="0.01" data-pe="ac" value="${v.ac || ''}"></div>
+      <div><label>Nacht/kWh (optional)</label><input type="number" step="0.01" data-pe="nprice" value="${v.night?.price || ''}"></div>
+      <div><label>Nacht von</label><input type="time" data-pe="nfrom" value="${v.night?.from || '22:00'}"></div>
+      <div><label>bis</label><input type="time" data-pe="nto" value="${v.night?.to || '07:00'}"></div>
+    </div>
+    <div class="row mt"><button class="btn primary" data-pesave="${i}">Für diese Station speichern</button>${S.stationPrices[k] ? `<button class="btn" data-pedel="${i}">Eigenen Preis löschen</button>` : ''}</div>
+  </div>`;
 }
 $('#btnAddProv').onclick = () => {
   const name = $('#newProvName').value.trim(); if (!name) return toast('Name eintragen.');

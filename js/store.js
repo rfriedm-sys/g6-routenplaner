@@ -37,6 +37,7 @@ export const DEFAULTS = {
     base: 0.4,           // kW Grundlast
     heat: 0.06,          // kW je °C unter 20 °C (Wärmepumpe)
     maxKW: 450,
+    acMaxKW: 11,         // Onboard-Lader AC
     // Ladekurve (SoC % → kW), Schätzung Facelift 5C – lernt später aus echten Ladevorgängen
     curve: [[0, 280], [10, 420], [30, 440], [45, 380], [55, 320], [65, 250], [75, 190], [80, 160], [90, 80], [100, 25]],
   },
@@ -55,7 +56,8 @@ export const DEFAULTS = {
   charges: [],     // {start,end,socFrom,socTo,kWh,lat,lon,provider,cost}
   obd: { autoConnect: true, deviceName: '' },
   warn: { speed: true, speedTol: 5, radar: false, radarCountries: ['RO', 'BG'], preheat: true },
-  customProviders: [],   // eigene Anbieter: {id, name, match:[], color}
+  customProviders: [],
+  stationPrices: {},    // eigene Preise je Station: key 'lat,lon' → {name, provider, price, cur, ac, night:{price,from,to}, note, updated}   // eigene Anbieter: {id, name, match:[], color}
 };
 
 function merge(def, val) {
@@ -121,6 +123,32 @@ export function addProvider(name, words, color = '#b07cd8') {
 }
 // Zusätzliche Suchbegriffe für einen vorhandenen Anbieter (z. B. „supernova“ für Eldrive)
 export function providerWords(pid) { return state.providers[pid]?.extra || []; }
+// ---------- Preise: Station > Open Charge Map > Anbieter (AC/DC, Tag/Nacht) ----------
+export const stationKey = c => `${(+c.lat).toFixed(4)},${(+c.lon).toFixed(4)}`;
+function inWindow(t, from, to) {
+  if (!from || !to) return false;
+  const d = new Date(t), m = d.getHours() * 60 + d.getMinutes();
+  const [fh, fm] = from.split(':').map(Number), [th, tm] = to.split(':').map(Number);
+  const a = fh * 60 + (fm || 0), b = th * 60 + (tm || 0);
+  return a <= b ? (m >= a && m < b) : (m >= a || m < b);   // über Mitternacht
+}
+export function isAC(c) { return c && !c.dc && (c.maxKW || 0) <= 43; }
+export function priceFor(c, at = Date.now()) {
+  const ac = isAC(c);
+  const own = state.stationPrices[stationKey(c)];
+  const pick = (t, src) => {
+    if (t.night?.price && inWindow(at, t.night.from, t.night.to)) return { price: +t.night.price, cur: t.cur || 'EUR', src: src + ' · Nacht' };
+    if (ac && t.ac) return { price: +t.ac, cur: t.cur || 'EUR', src: src + ' · AC' };
+    return { price: +t.price || 0, cur: t.cur || 'EUR', src };
+  };
+  if (own && own.price) return pick(own, 'eigener Stationspreis');
+  // Dein Anbieter-Tarif hat Vorrang vor Community-Preisen; Open Charge Map füllt Lücken (z. B. „Andere“)
+  const pid = c?.prov?.id || 'other', t = state.providers[pid] || state.providers.other;
+  const name = (allProviders().find(p => p.id === pid)?.name || 'Andere') + '-Tarif';
+  if (pid !== 'other' && t.price > 0) return pick(t, name);
+  if (c?.ocmPrice?.price) return { price: c.ocmPrice.price, cur: c.ocmPrice.cur, src: 'Open Charge Map', text: c.ocmPrice.text };
+  return pick(t, name);
+}
 export function tariffOf(pid) { return state.providers[pid] || state.providers.other; }
 
 // Persönlicher Faktor: echter Verbrauch / Modell, gewichtet nach Strecke

@@ -70,7 +70,7 @@
         <div id="provChips" class="chips"></div>
         <label class="check"><input id="inOnlyFavs" type="checkbox"> nur bevorzugte Anbieter</label>
         <div class="grid2">
-          <div><label>Mindestleistung Lader</label><select id="inMinKW"><option>50</option><option>100</option><option>150</option><option>200</option><option>250</option><option>300</option></select></div>
+          <div><label>Mindestleistung Lader</label><select id="inMinKW"><option value="11">11 kW (auch AC)</option><option value="22">22 kW (auch AC)</option><option>50</option><option>100</option><option>150</option><option>200</option><option>250</option><option>300</option></select></div>
           <div><label>Bevorzugte Ladeleistung</label><select id="inPrefKW"><option>150</option><option>200</option><option>250</option><option>300</option><option>400</option></select></div>
           <div><label>Lader max. neben der Strecke</label><select id="inDetour"><option value="2">2 km</option><option value="5">5 km</option><option value="10">10 km</option><option value="20">20 km</option></select></div>
           <div><label>Mindestens frei am Stopp</label><select id="inMinFree"><option value="1">1 Säule</option><option value="2">2 Säulen</option><option value="3">3 Säulen</option></select></div>
@@ -134,6 +134,7 @@
     <div class="row">
       <button class="btn on" data-near="here">Hier · 25 km</button>
       <button class="btn" data-near="dest">Am Ziel · 20 km</button>
+      <label class="check" style="margin:0 0 0 8px"><input id="nearAC" type="checkbox"> auch AC (Hotel, über Nacht)</label>
       <span class="grow"></span>
       <label class="small">laden auf <select id="nearTarget"><option>70</option><option selected>80</option><option>90</option><option>100</option></select> %</label>
     </div>
@@ -212,9 +213,12 @@
   </section>
   <section class="card">
     <h2>Ladeanbieter und Tarife</h2>
-    <p class="small muted">Preis je kWh in der Währung des Anbieters (z. B. 1,89 RON oder 0,59 €). Damit rechnet der Planer die Kosten jedes Stopps. ★ = bevorzugt, Haken = wird genutzt. Blockiergebühr je Minute ab der angegebenen Minute (0 = keine). Guthaben: Betrag auf deinem Konto beim Anbieter – solche Anbieter werden bevorzugt.</p>
+    <p class="small muted">Preis je kWh in der Währung des Anbieters (z. B. 1,89 RON oder 0,59 €). Damit rechnet der Planer die Kosten jedes Stopps. ★ = bevorzugt, Haken = wird genutzt. Blockiergebühr je Minute ab der angegebenen Minute (0 = keine). Guthaben: Betrag auf deinem Konto beim Anbieter – solche Anbieter werden bevorzugt. AC-Preis: gilt an AC-Säulen (leer = normaler Preis). Nachtpreis: gilt im angegebenen Zeitfenster (z. B. 22:00–07:00).</p>
     <div style="overflow-x:auto"><table class="tbl" id="tariffTbl"></table></div>
     <p class="small muted mt">Suchbegriffe: Woran die App eine Station erkennt (Marke oder Teil des Namens, mit Komma getrennt). Beispiel: bei Eldrive „supernova“ eintragen, dann zählen alle Supernova-Lader zu Eldrive.</p>
+    <label>Preise einzelner Stationen</label>
+    <p class="small muted">Weicht eine Station vom Anbieterpreis ab, im Fahrplan beim Stopp auf „✎ Preis“ tippen. Reihenfolge: eigener Stationspreis → dein Anbieter-Tarif (mit AC- und Nachtpreis) → Preis aus Open Charge Map (für Anbieter ohne eingetragenen Preis).</p>
+    <div id="stationPriceList" class="list"></div>
     <label>Eigenen Anbieter hinzufügen</label>
     <div class="row"><input id="newProvName" placeholder="Name, z. B. Nidec" style="flex:1"><input id="newProvWords" placeholder="Suchbegriffe, z. B. nidec, ev point" style="flex:2"><input id="newProvColor" type="color" value="#b07cd8" style="width:60px;flex:0 0 60px;padding:4px"><button id="btnAddProv" class="btn primary">+ Anbieter</button></div>
     <div class="grid3 mt">

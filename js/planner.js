@@ -1,6 +1,6 @@
 // Ladestopp-Planer: wählt Ladestopps entlang einer Route nach Restakku, Verbrauch,
 // Ladeleistung, Lieblingsanbietern, Umweg und Belegung.
-import { S, providerOf, tariffOf, personalFactor, toDisplay, toEUR } from './store.js';
+import { S, providerOf, tariffOf, personalFactor, toDisplay, toEUR, priceFor, isAC } from './store.js';
 import { chargersAlong, chargersBySampling, chargersOCM, mergeSources, searchLog, searchStats, availability, route as calcRoute, dist, consumptionAt } from './tomtom.js';
 
 export function curveKW(soc) {
@@ -12,8 +12,9 @@ export function curveKW(soc) {
   }
   return c[c.length - 1][1];
 }
-export function chargeMinutes(from, to, stationKW, tempC = 20) {
+export function chargeMinutes(from, to, stationKW, tempC = 20, ac = false) {
   const cap = S.vehicle.capacity;
+  if (ac) { const p = Math.max(1, Math.min(stationKW || 11, S.vehicle.acMaxKW || 11)) * 0.92; return to > from ? (to - from) / 100 * cap / p * 60 + 2 : 0; }
   const cold = tempC < 10 ? 0.75 : tempC < 20 ? 0.9 : 1;   // kalter Akku lädt langsamer (vorwärmen!)
   let h = 0;
   for (let s = Math.max(0, from); s < to; s += 1) {
@@ -23,12 +24,12 @@ export function chargeMinutes(from, to, stationKW, tempC = 20) {
   return to > from ? h * 60 + 3 : 0;
 }
 // Kosten eines Stopps: nativ in der Währung des Anbieters und umgerechnet in die Anzeigewährung
-export function stopCost(pid, kWh, minutes) {
-  const t = tariffOf(pid);
+export function stopCost(c, kWh, minutes, at = Date.now()) {
+  const pr = priceFor(c, at), t = tariffOf(c?.prov?.id || 'other');
   const grid = kWh * (1 + (S.lossPct || 0) / 100);
-  let c = grid * (t.price || 0);
-  if (t.block && minutes > (t.from || 0)) c += (minutes - (t.from || 0)) * t.block;
-  return { native: c, cur: t.cur || 'EUR', disp: toDisplay(c, t.cur || 'EUR') };
+  let cost = grid * (pr.price || 0);
+  if (t.block && minutes > (t.from || 0)) cost += (minutes - (t.from || 0)) * t.block;
+  return { native: cost, cur: pr.cur, disp: toDisplay(cost, pr.cur), price: pr.price, src: pr.src };
 }
 
 function cumulative(rt, tempC, factor) {
@@ -115,7 +116,8 @@ function score(c, ctx, reachM, posM) {
     if (a.oos >= a.total) s -= 100;
   }
   const t = tariffOf(c.prov.id);
-  if (t.price) s -= Math.max(0, toEUR(t.price, t.cur) - 0.35) * 30; // teure Anbieter etwas abwerten
+  const pr = priceFor(c, ctx.etaAt ? ctx.etaAt(c) : Date.now());
+  if (pr.price) s -= Math.max(0, toEUR(pr.price, pr.cur) - 0.35) * 30; // teure Lader etwas abwerten
   return s;
 }
 
@@ -201,10 +203,10 @@ export function planStops(rt, cum, chargers, ctx) {
     target = Math.min(100, target);
     // Mit Vorwärmen (XPENG-Navigation) kommt der Akku warm an, sonst zählt die Außentemperatur
     const tempC = S.warn?.preheat !== false ? 25 : (ctx.tempC ?? 15);
-    const min = chargeMinutes(arriveSoc, target, pick.maxKW, tempC);
+    const min = chargeMinutes(arriveSoc, target, pick.maxKW, tempC, isAC(pick));
     const addKWh = (target - arriveSoc) / 100 * cap;
-    const sc = stopCost(pick.prov.id, addKWh, min);
-    stops.push({ c: pick, offKm: pick.offM / 1000, arriveSoc, target, min, kWh: addKWh, cost: sc.disp, costNative: sc.native, cur: sc.cur, detourMin: (pick.detourSec || 0) / 60, alts: alts.filter(a => a.id !== pick.id) });
+    const sc = stopCost(pick, addKWh, min, ctx.etaAt ? ctx.etaAt(pick) + stops.reduce((a, x) => a + x.min * 60000, 0) : Date.now());
+    stops.push({ c: pick, offKm: pick.offM / 1000, arriveSoc, target, min, kWh: addKWh, cost: sc.disp, costNative: sc.native, cur: sc.cur, price: sc.price, priceSrc: sc.src, detourMin: (pick.detourSec || 0) / 60, alts: alts.filter(a => a.id !== pick.id) });
     posM = pick.offM; posE = eAt(pick.offM); kWh = target / 100 * cap - detourKWh / 2; n++;
   }
   const arriveSoc = (kWh - (endE - posE)) / cap * 100;
@@ -217,6 +219,8 @@ export async function planFull(rt, waypoints, opt) {
   const cum = cumulative(rt, opt.tempC, factor);
   const chargers = opt.chargers || await loadChargers(rt, cum, Math.min(S.plan.minKW, 50));
   // Belegung der besten Kandidaten vorab laden (begrenzt)
+  const tStart = opt.departTime || Date.now(), totM = cum.d[cum.d.length - 1] || 1;
+  opt = { ...opt, etaAt: c => tStart + (c.offM / totM) * rt.sec * 1000 };
   const prelim = planStops(rt, cum, chargers, opt);
   const toCheck = new Set();
   prelim.stops.forEach(s => { toCheck.add(s.c); s.alts.slice(0, 3).forEach(a => toCheck.add(a)); });
