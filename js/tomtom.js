@@ -72,7 +72,7 @@ export async function route(locations, o = {}) {
   const veh = S.vehicle;
   const p = new URLSearchParams({
     traffic: 'true', travelMode: 'car', routeType: o.routeType || 'fastest',
-    maxAlternatives: String(o.alternatives ?? 0), instructionsType: 'text', language: 'de-DE',
+    maxAlternatives: String(o.alternatives ?? 0), instructionsType: 'text', language: S.navLang === 'de' ? 'de-DE' : 'en-GB',
     sectionType: 'traffic', routeRepresentation: 'polyline', computeTravelTimeFor: 'all',
     vehicleEngineType: 'electric',
     constantSpeedConsumptionInkWhPerHundredkm: speedCurve(o.tempC, o.factor || 1),
@@ -102,7 +102,7 @@ export async function route(locations, o = {}) {
       kWh: r.summary.batteryConsumptionInkWh ?? null,
       legs: r.legs.map(l => ({ km: l.summary.lengthInMeters / 1000, sec: l.summary.travelTimeInSeconds, kWh: l.summary.batteryConsumptionInkWh ?? null })),
       points, legEnd,
-      instructions: (r.guidance?.instructions || []).map(i => ({ off: i.routeOffsetInMeters, tsec: i.travelTimeInSeconds, msg: i.message, man: i.maneuver, street: i.street, road: (i.roadNumbers || []).join(' '), lat: i.point.latitude, lon: i.point.longitude, exit: i.exitNumber, sign: i.signpostText, rbExit: i.roundaboutExitNumber, angle: i.turnAngleInDecimalDegrees, junction: i.junctionType, side: i.drivingSide })),
+      instructions: (r.guidance?.instructions || []).filter(i => !/^WAYPOINT_/.test(i.maneuver || '')).map(i => ({ off: i.routeOffsetInMeters, tsec: i.travelTimeInSeconds, msg: i.message, man: i.maneuver, street: i.street, road: (i.roadNumbers || []).join(' '), lat: i.point.latitude, lon: i.point.longitude, exit: i.exitNumber, sign: i.signpostText, rbExit: i.roundaboutExitNumber, angle: i.turnAngleInDecimalDegrees, junction: i.junctionType, side: i.drivingSide })),
       lanes: (r.sections || []).filter(s => s.sectionType === 'LANES' && s.lanes?.length).map(s => ({ from: s.startPointIndex, to: s.endPointIndex, lanes: s.lanes.map(l => ({ dirs: l.directions || [], follow: l.follow || null })) })),
       limits: (r.sections || []).filter(s => s.sectionType === 'SPEED_LIMIT' && s.maxSpeedLimitInKmh).map(s => ({ from: s.startPointIndex, to: s.endPointIndex, kmh: s.maxSpeedLimitInKmh })),
       traffic: (r.sections || []).filter(s => s.sectionType === 'TRAFFIC').map(s => ({ from: s.startPointIndex, to: s.endPointIndex, delay: s.effectiveSpeedInKmh, cat: s.simpleCategory, sec: s.delayInSeconds || 0, mag: s.magnitudeOfDelay })),

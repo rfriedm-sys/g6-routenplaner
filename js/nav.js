@@ -7,6 +7,7 @@ import { $, $$, esc, fmtTime, fmtDur, fmtNum, toast, gmaps } from './util.js';
 import { slotsHTML, lastCar, addVia, showView, plan as planAgain } from './app.js';
 import { maneuverSVG, signpost, lanesHTML } from './maneuver.js';
 import { LeafletNavMap, GLNavMap, loadMapLibre } from './navmap.js';
+const L = (de, en) => (S.navLang === 'de' ? de : en);   // Sprache der Ansagen
 
 export class Nav {
   constructor(app) {
@@ -22,7 +23,8 @@ export class Nav {
       if (v === 'overview') { if (this.route && this.map) this.map.overview(this.route.points); } else this.center();
     };
     this.setView = setView;
-    $$('[data-view-mode]').forEach(b => b.onclick = () => setView(b.dataset.viewMode));
+    $$('[data-view-mode]').forEach(b => b.onclick = () => { clearTimeout(this.resumeT); this.pausedView = null; $('#btnRecenter').classList.add('hidden'); setView(b.dataset.viewMode); });
+    $('#btnRecenter').onclick = () => this.recenter();
     $$('[data-view-mode]').forEach(b => b.classList.toggle('on', b.dataset.viewMode === (S.navView || 'heading')));
     $('#nearAC').onchange = () => this.loadNear();
     $$('[data-near]').forEach(b => b.onclick = () => { this.nearMode = b.dataset.near; $$('[data-near]').forEach(x => x.classList.toggle('on', x === b)); this.loadNear(); });
@@ -38,7 +40,14 @@ export class Nav {
         try { await loadMapLibre(); m = new GLNavMap('navMap'); } catch (e) { console.warn('MapLibre nicht verfügbar', e); }
       }
       this.map = m || new LeafletNavMap('navMap');
-      this.map.onDrag(() => { this.follow = false; $$('[data-view-mode]').forEach(b => b.classList.remove('on')); });
+      // Karte von Hand verschoben/gezoomt: Mitführen pausieren, nach 10 s ohne Berührung automatisch zurück
+      this.map.onDrag(() => {
+        if (this.follow) this.pausedView = S.navView || 'heading';
+        this.follow = false; $$('[data-view-mode]').forEach(b => b.classList.remove('on'));
+        $('#btnRecenter').classList.remove('hidden');
+        clearTimeout(this.resumeT);
+        if (this.pausedView) this.resumeT = setTimeout(() => this.recenter(), 10000);
+      });
       if (this.route) this.drawRoute();
     })();
     return this.mapLoading;
@@ -59,7 +68,8 @@ export class Nav {
   }
   say(t) {
     if (!this.sound || !window.speechSynthesis) return;
-    const u = new SpeechSynthesisUtterance(t); u.lang = 'de-DE'; u.rate = 1.02;
+    const u = new SpeechSynthesisUtterance(t); u.lang = S.navLang === 'de' ? 'de-DE' : 'en-GB'; u.rate = 1.0;
+    const v = speechSynthesis.getVoices().find(x => x.lang?.replace('_', '-').startsWith(u.lang.slice(0, 2)) && /en-GB|de-DE/.test(x.lang.replace('_', '-'))) || speechSynthesis.getVoices().find(x => x.lang?.startsWith(u.lang.slice(0, 2))); if (v) u.voice = v;
     speechSynthesis.cancel(); speechSynthesis.speak(u);
   }
 
@@ -80,13 +90,13 @@ export class Nav {
     clearInterval(this.t4); this.t4 = setInterval(() => this.updateCountry(), 180000);
     this.updateCountry(); this.loadCams();
     if (this.map) this.drawRoute();
-    this.say(p.stops.length ? `Navigation gestartet. Erster Ladestopp: ${p.stops[0].c.name}.` : 'Navigation gestartet.');
+    this.say(p.stops.length ? L(`Navigation gestartet. Erster Ladestopp: ${p.stops[0].c.name}.`, `Navigation started. First charging stop: ${p.stops[0].c.name}.`) : L('Navigation gestartet.', 'Navigation started.'));
     this.render(); this.center();
   }
   stop() {
     this.active = false; clearInterval(this.t1); clearInterval(this.t2); clearInterval(this.t3); clearInterval(this.t4);
     this.map?.clear(); $('#instr').classList.add('hidden'); $('#navBanner').classList.add('hidden');
-    this.say('Navigation beendet.'); this.render(); showView('plan');
+    this.say(L('Navigation beendet.', 'Navigation ended.')); this.render(); showView('plan');
   }
   setRoute(rt, stops) {
     this.route = rt;
@@ -138,6 +148,11 @@ export class Nav {
     if (this.follow) this.center();
     this.renderTiles(); this.renderInstr(); this.renderNext(); this.renderDest();
   }
+  recenter() {
+    clearTimeout(this.resumeT); $('#btnRecenter').classList.add('hidden');
+    const v = this.pausedView || S.navView || 'heading'; this.pausedView = null;
+    this.setView(v);
+  }
   center() {
     if (!this.map || !this.gps) return;
     const v = obd.connected && obd.data.speed != null ? obd.data.speed : (this.gps.speed ?? null);
@@ -147,18 +162,19 @@ export class Nav {
     const pts = this.route.points;
     const i = this.nearest(this.gps, this.offIdx - 30, this.offIdx + 600);
     const dev = TT.dist(this.gps, pts[i]);
-    if (dev < 45 + (this.gps.acc || 0)) { this.offIdx = i; this.offM = this.cumd[i]; this.offCount = 0; }
-    else if ((this.gps.acc || 99) < 50) {
+    // Abweichung erst ab 60 m und 4 Messungen in Folge – Unterführungen/Brücken lassen GPS kurz springen
+    if (dev < Math.max(60, 45 + (this.gps.acc || 0))) { this.offIdx = i; this.offM = this.cumd[i]; this.offCount = 0; }
+    else if ((this.gps.acc || 99) < 40 && (this.gps.speed == null || this.gps.speed > 5)) {
       this.offCount++;
-      if (this.offCount >= 3 && !this.rerouting) this.reroute('Neue Route berechnet');
+      if (this.offCount >= 4 && !this.rerouting) this.reroute('Neue Route berechnet');
     }
     // Ladestopp erreicht?
     const next = this.stops[0];
     if (next && TT.dist(this.gps, next.c) < 150) {
-      if (!next.arrived) { next.arrived = true; this.say(`Ladestopp erreicht: ${next.c.name}. Laden auf ${next.target} Prozent.`); }
+      if (!next.arrived) { next.arrived = true; this.say(L(`Ladestopp erreicht: ${next.c.name}. Laden auf ${next.target} Prozent.`, `Charging stop reached: ${next.c.name}. Charge to ${next.target} percent.`)); }
     } else if (next?.arrived && TT.dist(this.gps, next.c) > 600) {
       this.stops.shift(); this.lastSocCheck = { soc: obd.data.soc ?? next.target, off: this.offM, t: Date.now() };
-      this.say(this.stops[0] ? `Weiter zum nächsten Ladestopp: ${this.stops[0].c.name}.` : 'Weiter zum Ziel.');
+      this.say(this.stops[0] ? L(`Weiter zum nächsten Ladestopp: ${this.stops[0].c.name}.`, `Continue to the next charging stop: ${this.stops[0].c.name}.`) : L('Weiter zum Ziel.', 'Continue to your destination.'));
     }
     this.checkSpeed(); this.checkCams(); this.checkPreheat();
     // Ansagen
@@ -174,7 +190,11 @@ export class Nav {
     if (idx < 0) return null;
     return { idx, i: this.instr[idx], d: this.instr[idx].off - this.offM, after: this.instr[idx + 1] };
   }
-  instrText(i, d) { const m = d > 950 ? `In ${fmtNum(d / 1000, 1)} Kilometern` : d > 80 ? `In ${Math.round(d / 50) * 50} Metern` : 'Jetzt'; return `${m} ${i.msg.charAt(0).toLowerCase() + i.msg.slice(1)}`; }
+  instrText(i, d) {
+    const en = S.navLang !== 'de';
+    const m = d > 950 ? (en ? `In ${(d / 1000).toFixed(1).replace('.0', '')} kilometres` : `In ${fmtNum(d / 1000, 1)} Kilometern`) : d > 80 ? (en ? `In ${Math.round(d / 50) * 50} metres` : `In ${Math.round(d / 50) * 50} Metern`) : (en ? 'Now' : 'Jetzt');
+    return `${m}, ${i.msg.charAt(0).toLowerCase() + i.msg.slice(1)}`;
+  }
   remainingSec(toOff) {
     // Restzeit über die Anweisungen (kumulierte Zeiten von TomTom) interpolieren
     const ins = this.instr.filter(x => x.tsec != null);
@@ -206,7 +226,7 @@ export class Nav {
     if (arr == null) return;
     const need = next ? S.plan.reserve - 4 : S.plan.destSoc - 4;
     if (arr < need) {
-      this.say('Der Verbrauch ist höher als geplant. Ich plane die Ladestopps neu.');
+      this.say(L('Der Verbrauch ist höher als geplant. Ich plane die Ladestopps neu.', 'Consumption is higher than planned. Re-planning charging stops.'));
       await this.replanFromHere('Höherer Verbrauch – Ladestopps angepasst');
     } else if (next && arr > S.plan.reserve + 25 && this.stops.length >= 1 && !this.skipOffered) {
       // Vielleicht kann ein Stopp entfallen oder weiter hinten liegen
@@ -228,7 +248,7 @@ export class Nav {
       const alt = s.alts.find(x => x.avail?.known && x.avail.avail >= 1 && x.maxKW >= Math.min(S.plan.minKW, s.c.maxKW));
       const why = a.oos >= a.total ? 'gestört' : 'alle belegt';
       if (alt) {
-        this.say(`Achtung: An ${s.c.name} sind ${why}. Ausweichen nach ${alt.name} möglich.`);
+        this.say(L(`Achtung: An ${s.c.name} sind ${why}. Ausweichen nach ${alt.name} möglich.`, `Attention: at ${s.c.name} all chargers are ${a.oos >= a.total ? 'out of order' : 'occupied'}. Alternative: ${alt.name}.`));
         this.banner(`${esc(s.c.name)}: ${why}. Ausweichen nach <b>${esc(alt.name)}</b> (${alt.avail.avail} von ${alt.avail.total} frei, ${Math.round(alt.maxKW)} kW)?`, [['Wechseln', () => this.switchStop(alt)], ['Behalten', () => {}]]);
       } else this.banner(`${esc(s.c.name)}: ${why}. Kein freier Ausweichlader in der Nähe bekannt.`, [['Neu planen', () => this.replanFromHere('Neu geplant')]]);
     }
@@ -238,14 +258,14 @@ export class Nav {
     const before = this.remainingSec(this.cumd[this.cumd.length - 1]);
     await this.reroute(null);
     const after = this.remainingSec(this.cumd[this.cumd.length - 1]);
-    if (after - before > 300) { this.say(`Verkehr: etwa ${Math.round((after - before) / 60)} Minuten Verzögerung.`); }
+    if (after - before > 300) { this.say(L(`Verkehr: etwa ${Math.round((after - before) / 60)} Minuten Verzögerung.`, `Traffic: about ${Math.round((after - before) / 60)} minutes delay.`)); }
   }
   async switchStop(c) {
     const s = this.stops[0];
     this.stops[0] = { ...s, c, alts: s.alts.filter(x => x.id !== c.id).concat([s.c]), arrived: false };
     this.app.avoid.add(s.c.id);
     await this.reroute('Ladestopp gewechselt');
-    this.say(`Neuer Ladestopp: ${c.name}.`);
+    this.say(L(`Neuer Ladestopp: ${c.name}.`, `New charging stop: ${c.name}.`));
   }
   async reroute(msg) {
     if (!this.gps) return;
@@ -254,7 +274,7 @@ export class Nav {
       const rest = [...this.stops.map(s => ({ p: s.c, off: Math.max(s.routeOff, this.offM + 1), s })), ...this.vias.map(v => ({ p: v, off: this.cumd[this.nearest(v, 0, this.route.points.length - 1)] })).filter(x => x.off > this.offM)].sort((a, b) => a.off - b.off);
       this.vias = this.vias.filter(v => rest.some(r => r.p === v));
       const locs = [this.gps, ...rest.map(r => r.p), this.dest];
-      const [rt] = await TT.route(locs, { ...this.app.lastOpt, alternatives: 0, heading: this.gps.heading, departAt: null });
+      const [rt] = await TT.route(locs, { ...this.app.lastOpt, alternatives: 0, heading: (this.gps.speed ?? 0) >= 15 ? this.gps.heading : null, departAt: null });
       this.setRoute(rt, this.stops);
       this.offCount = 0; this.spoken.clear();
       if (msg) toast(msg);
@@ -268,7 +288,7 @@ export class Nav {
     toast('Plane neu …');
     try {
       const locs = [this.gps, ...this.vias, this.dest];
-      const opt = { ...this.app.lastOpt, startSoc: soc, departTime: Date.now(), alternatives: 0, heading: this.gps.heading, departAt: null };
+      const opt = { ...this.app.lastOpt, startSoc: soc, departTime: Date.now(), alternatives: 0, heading: (this.gps.speed ?? 0) >= 15 ? this.gps.heading : null, departAt: null };
       const [rt] = await TT.route(locs, opt);
       const p = await planFull(rt, locs, { ...opt, avoid: this.app.avoid });
       this.plan = p; this.lastSocCheck = { soc, off: 0, t: Date.now() };
@@ -305,7 +325,7 @@ export class Nav {
       if (d < 0 || d > 900) continue;
       for (const th of [800, 300]) {
         const k = 'cam' + c.id + '@' + th;
-        if (d <= th && !this.spoken.has(k)) { this.spoken.add(k); this.say(`Blitzer in ${Math.round(d / 50) * 50} Metern${c.max ? ', erlaubt ' + c.max : ''}.`); return; }
+        if (d <= th && !this.spoken.has(k)) { this.spoken.add(k); this.say(L(`Blitzer in ${Math.round(d / 50) * 50} Metern${c.max ? ', erlaubt ' + c.max : ''}.`, `Speed camera in ${Math.round(d / 50) * 50} metres${c.max ? ', limit ' + c.max : ''}.`)); return; }
       }
     }
   }
@@ -324,7 +344,7 @@ export class Nav {
       const k = 'lim' + lim.key, last = this.limSaid?.[k] || 0;
       if (Date.now() - this.overSince > 4000 && Date.now() - last > 60000) {
         this.limSaid = { ...(this.limSaid || {}), [k]: Date.now() };
-        this.say(`Achtung, Tempolimit ${lim.kmh}.`);
+        this.say(L(`Achtung, Tempolimit ${lim.kmh}.`, `Speed limit ${lim.kmh}.`));
       }
     } else this.overSince = null;
   }
@@ -336,11 +356,11 @@ export class Nav {
     const etaMin = this.remainingSec(s.routeOff) / 60, lead = this.preheatLead(bt);
     if (!s.preAt && lead && etaMin <= lead && etaMin > 3) {
       s.preAt = Date.now(); s.preT0 = bt;
-      this.say(`In etwa ${Math.round(etaMin)} Minuten Ladestopp ${s.c.name}. Jetzt die Station in der XPENG-Navigation als Ziel setzen, damit der Akku vorwärmt.`);
+      this.say(L(`In etwa ${Math.round(etaMin)} Minuten Ladestopp ${s.c.name}. Jetzt die Station in der XPENG-Navigation als Ziel setzen, damit der Akku vorwärmt.`, `Charging stop ${s.c.name} in about ${Math.round(etaMin)} minutes. Set it as destination in the XPENG navigation now so the battery preconditions.`));
       this.banner(`❄ <b>Akku vorwärmen:</b> ${esc(s.c.name)} jetzt in der <b>XPENG-Navigation</b> als Ziel setzen (Ankunft in ca. ${Math.round(etaMin)} min${bt != null ? ', Akku ' + Math.round(bt) + ' °C' : ''}).`, [['Ist gesetzt', () => {}]]);
     } else if (s.preAt && !s.preWarned && bt != null && s.preT0 != null && Date.now() - s.preAt > 12 * 60000 && bt - s.preT0 < 2 && bt < 20) {
       s.preWarned = true;
-      this.say('Der Akku wird nicht wärmer. Ist die Ladestation in der XPENG-Navigation als Ziel gesetzt?');
+      this.say(L('Der Akku wird nicht wärmer. Ist die Ladestation in der XPENG-Navigation als Ziel gesetzt?', 'The battery is not warming up. Is the charger set as destination in the XPENG navigation?'));
       this.banner(`Akku wärmt nicht vor (${Math.round(s.preT0)} → ${Math.round(bt)} °C). Ladestation in der XPENG-Navigation als Ziel setzen.`, [['OK', () => {}]]);
     }
   }
@@ -455,7 +475,7 @@ export class Nav {
       const soc = this.socAt(this.offM) ?? 50;
       this.stops.unshift({ c, target, arriveSoc: soc, min: 20, kWh: 0, cost: 0, alts: [], routeOff: 0 });
       await this.reroute(`${c.name} als nächster Ladestopp`);
-      this.say(`Neuer Ladestopp: ${c.name}.`);
+      this.say(L(`Neuer Ladestopp: ${c.name}.`, `New charging stop: ${c.name}.`));
     } else if (this.app.dest) {
       addVia({ ...c, name: c.name }); toast('Als Zwischenziel eingefügt'); showView('plan'); planAgain();
     } else { window.open(gmaps(c, this.gps), '_blank'); }

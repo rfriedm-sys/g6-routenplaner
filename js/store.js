@@ -23,6 +23,7 @@ export const PROVIDERS = [
 export const DEFAULTS = {
   tomtomKey: '',
   ocmKey: '',
+  navLang: 'en',          // Sprache der Ansagen und Abbiegehinweise: 'en' oder 'de'
   navMap: 'leaflet',   // 'gl' = neue drehbare Karte (Test)
   navView: 'heading',
   theme: 'dark',

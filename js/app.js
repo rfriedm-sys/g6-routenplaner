@@ -10,8 +10,9 @@ import { hasLive, liveAvail } from './ampwhere.js';
 import { startSync, push as syncPush, pull as syncPull, newSyncId, syncState } from './sync.js';
 import { serverHealth } from './server.js';
 
-export const VERSION = '0.7';
+export const VERSION = '0.7.1';
 const NEWS = [
+  ['0.7.1', ['Ansagen und Abbiegehinweise auf Englisch (umstellbar in Einstellungen → Warnungen unterwegs)', 'Abbiegehinweis neben der Karte statt darüber – die Karte bleibt frei', 'Karte von Hand verschoben oder gezoomt: nach 10 s automatisch wieder mitgeführt, sofort per „◎ Zentrieren“', 'Neuberechnung unterwegs robuster: keine Fehlalarme mehr in Unterführungen, keine Wendeschleifen durch falsche Fahrtrichtung im Stand', 'Zwischenziele per Kartenklick sind jetzt Durchfahrtspunkte ohne „Wegpunkt erreicht“-Ansage']],
   ['0.7', ['Ampwhere (mit Erlaubnis): Live-Belegung und Preise je Ladepunkt für Rumänien, Bulgarien, Griechenland, Ungarn, Moldau und Serbien – auch für iHunt, Eldrive, Renovatio usw.', 'Automatischer Abgleich der Einstellungen zwischen Mac, iPhone und Auto (verschlüsselt über deinen eigenen Server)']],
   ['0.6.2', ['Unterwegs: größere Karte, kompakte Abbiegeanzeige oben links, kleinere Schrift rechts', 'Übertragung: eigener Bestätigungsdialog (funktioniert auch, wenn der Auto-Browser Systemdialoge unterdrückt)']],
   ['0.6.1', ['Einstellungen auf ein anderes Gerät übertragen: Link erstellen (Einstellungen), im Auto öffnen, bestätigen – Schlüssel, Tarife, Guthaben und Adressbuch sind da']],
@@ -534,6 +535,7 @@ function renderSettings() {
   $('#inKey').value = S.tomtomKey;
   $('#inWarnSpeed').checked = S.warn.speed; $('#inWarnSpeed').onchange = e => { S.warn.speed = e.target.checked; save(); };
   $('#inSpeedTol').value = S.warn.speedTol; $('#inSpeedTol').onchange = e => { S.warn.speedTol = +e.target.value; save(); };
+  $('#inNavLang').value = S.navLang || 'en'; $('#inNavLang').onchange = e => { S.navLang = e.target.value; save(); toast(S.navLang === 'de' ? 'Ansagen auf Deutsch – gilt ab der nächsten Routenberechnung' : 'Announcements in English – applies from the next route calculation'); };
   $('#inNavGL').checked = S.navMap === 'gl'; $('#inNavGL').onchange = e => { S.navMap = e.target.checked ? 'gl' : 'leaflet'; save(); toast('Wird beim nächsten Laden der Seite aktiv'); };
   $('#inPreheat').checked = S.warn.preheat; $('#inPreheat').onchange = e => { S.warn.preheat = e.target.checked; save(); };
   $('#inRadar').checked = S.warn.radar; $('#inRadar').onchange = e => { S.warn.radar = e.target.checked; save(); if (S.warn.radar) toast('Blitzer-Ansagen nur in: ' + S.warn.radarCountries.join(', ')); };

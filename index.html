@@ -116,10 +116,10 @@
   <div class="navGrid">
     <div class="navMapWrap">
       <div id="navMap" class="map"></div>
-      <div id="instr" class="instr hidden"></div>
-      <div class="mapBtns"><button class="btn" data-view-mode="heading">⬆ Fahrtrichtung</button><button class="btn" data-view-mode="north">N Norden</button><button class="btn" data-view-mode="overview">Gesamt</button></div>
+      <div class="mapBtns"><button class="btn" data-view-mode="heading">⬆ Fahrtrichtung</button><button class="btn" data-view-mode="north">N Norden</button><button class="btn" data-view-mode="overview">Gesamt</button><button id="btnRecenter" class="btn primary hidden">◎ Zentrieren</button></div>
     </div>
     <div class="navSide">
+      <div id="instr" class="instr hidden"></div>
       <div id="nextStop" class="tile"></div>
       <div class="tiles">
         <div class="tile"><div class="lbl">Tempo</div><div class="row" style="flex-wrap:nowrap;gap:12px"><div><div class="val" id="tSpeed">–</div><div class="small muted">km/h</div></div><div id="tLimit"></div></div><div class="small muted" id="tRadar"></div></div>
@@ -191,6 +191,7 @@
     <h2>Warnungen unterwegs</h2>
     <label class="check"><input id="inWarnSpeed" type="checkbox"> Ansage bei Überschreiten des Tempolimits (Limits von TomTom)</label>
     <div class="row mt"><label class="small" style="margin:0">Toleranz km/h</label><input id="inSpeedTol" type="number" min="0" max="20" style="max-width:120px"></div>
+    <label>Sprache der Ansagen und Abbiegehinweise <select id="inNavLang"><option value="en">English</option><option value="de">Deutsch</option></select></label>
     <label class="check"><input id="inNavGL" type="checkbox"> Neue Navigationskarte (dreht in Fahrtrichtung, geneigt, TomTom-Vektorkarte) – <b>Test</b></label>
     <label class="check"><input id="inPreheat" type="checkbox"> Vorwärmen: Erinnerung vor jedem Ladestopp und Ladezeiten mit warmem Akku rechnen</label>
     <label class="check"><input id="inRadar" type="checkbox"> Blitzer-Ansagen (feste Blitzer aus OpenStreetMap)</label>

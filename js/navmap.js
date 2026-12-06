@@ -73,7 +73,7 @@ export class GLNavMap {
   whenReady(f) { this.ready ? f() : this.queue.push(f); }
   refresh() {}
   resize() { this.map.resize(); }
-  onDrag(cb) { this.map.on('dragstart', cb); this.map.on('rotatestart', e => { if (e.originalEvent) cb(); }); }
+  onDrag(cb) { this.map.on('dragstart', cb); ['rotatestart', 'zoomstart', 'pitchstart'].forEach(ev => this.map.on(ev, e => { if (e.originalEvent) cb(); })); }
   clear() { this.markers.forEach(m => m.remove()); this.markers = []; this.whenReady(() => this.map.getSource('route').setData({ type: 'FeatureCollection', features: [] })); }
   drawRoute(points) {
     const coords = points.map(p => [p.lon, p.lat]);
@@ -97,11 +97,11 @@ export class GLNavMap {
       let d = ((o.heading - this.bearing + 540) % 360) - 180;
       if (!this.turned) { this.bearing = o.heading; this.turned = true; }
       else if (o.speed == null || o.speed >= 8) this.bearing = (this.bearing + d * 0.6 + 360) % 360;
-      this.map.easeTo({ center: [o.lon, o.lat], zoom, bearing: this.bearing, pitch: 50, padding: { top: Math.round(h * 0.42), bottom: 0, left: 0, right: 0 }, duration: 900, easing: t => t });
+      this.map.easeTo({ center: [o.lon, o.lat], zoom, bearing: this.bearing, pitch: 50, padding: { top: Math.round(h * 0.38), bottom: 0, left: 0, right: 0 }, duration: 900, easing: t => t });
     } else {
       this.bearing = 0; this.turned = false;
       // Position etwas unter die Mitte, damit der Anweisungskasten oben nichts verdeckt
-      this.map.easeTo({ center: [o.lon, o.lat], zoom, bearing: 0, pitch: 0, padding: { top: o.active ? Math.round(h * 0.3) : 0, bottom: 0, left: 0, right: 0 }, duration: 700 });
+      this.map.easeTo({ center: [o.lon, o.lat], zoom, bearing: 0, pitch: 0, padding: { top: o.active ? Math.round(h * 0.15) : 0, bottom: 0, left: 0, right: 0 }, duration: 700 });
     }
   }
   overview(points) {
