@@ -13,7 +13,7 @@ import { serverHealth, serverFetch, whoAmI, serverUrl } from './server.js';
 import { VOICES, speakNatural, voiceState } from './voice.js';
 import { applyLang } from './i18n.js';
 
-export const VERSION = '0.13.9';
+export const VERSION = '0.13.10';
 const NEWS = [
   ['0.13.9', ['Ladeplanung: Wer mit wenig Akku losfährt, bekommt einen starken Lader gleich am Anfang (z. B. 300 kW in der Stadt) statt eines schwachen 50-kW-Laders weiter hinten']],
   ['0.13.8', ['Schmale Fenster (XPENG 1/3 und 2/3, Handy): Menü als eigene Zeile, keine abgeschnittenen Tabs, Einstellungen passen in die Breite', 'Ziel-Ansagen: „In 300 Metern erreichen Sie Ihr Ziel“, Ankunft nur noch einmal angesagt', 'Texte auf dem Navi-Bildschirm in der App-Sprache (Ansagen weiter in der Ansage-Sprache)', 'Schnellere Route: Countdown nur, wenn automatisches Übernehmen an ist']],
@@ -875,6 +875,10 @@ $('#btnCheck').onclick = async () => {
     ['Photon (Adresssuche ohne TomTom)', async () => (await fetch('https://photon.komoot.io/api/?q=Sibiu&limit=1')).ok ? 'ok' : 'Fehler'],
     ['OSRM (Routen ohne TomTom)', async () => (await fetch('https://router.project-osrm.org/route/v1/driving/26.1,44.43;24.15,45.79?overview=false')).ok ? 'ok' : 'Fehler'],
     ['OBD-Adapter', async () => obd.connected ? 'verbunden' : (obd.supported ? 'nicht verbunden' : 'Bluetooth fehlt')],
+    ['Eigener Server + Zugang', async () => { const r = await serverFetch('/me'); if (!r.ok) return 'Fehler ' + r.status; const j = await r.json(); return `ok (${j.name}${j.admin ? ', Admin' : ''})`; }],
+    ['Ampwhere (Live-Belegung RO)', async () => { const A = await import('./ampwhere.js'); const n = (await A.ampNear({ lat: 44.32, lon: 23.80 }, 10, 50)).length; return n ? `ok (${n} Schnelllader um Craiova)` : 'keine Daten'; }],
+    ['Open Charge Map', async () => TT.hasOCM() ? ((await TT.testOCM(S.ocmKey)).ok ? 'ok' : 'Schlüssel abgelehnt') : 'kein Schlüssel'],
+    ['Natürliche Stimme', async () => { const r = await serverFetch('/tts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: 'Test', speaker: S.voice?.speaker || 'thalia' }) }); return r.ok ? 'ok' : 'Fehler ' + r.status; }],
     ['OBD still wiederverbinden', async () => { if (!navigator.bluetooth?.getDevices) return 'nicht möglich in diesem Browser – zum Verbinden immer einmal tippen'; const l = await navigator.bluetooth.getDevices(); return l.length ? `ok (bekannt: ${l.map(d => d.name || '?').join(', ')})` : 'möglich, aber noch kein Adapter gemerkt – einmal per Tipp verbinden'; }],
     ['BNR-Kurs', async () => { const f = await refreshFx(true); return f?.src === 'BNR' ? `ok: 1 EUR = ${(+f.RON).toFixed(4)} RON (${f.date})` : 'nicht erreichbar, EZB-Kurs genutzt'; }],
   ];
