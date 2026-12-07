@@ -137,3 +137,10 @@ export async function applyAmpTariffs(force = false) {
 }
 /** Länderdaten im Hintergrund vorladen (beim Start der Planung) */
 export function ampPrefetch(pts) { ampCountries(pts.filter(Boolean)).forEach(cc => load(cc).catch?.(() => {})); }
+/** Liegt die ganze Strecke in Ländern mit Ampwhere-Daten? Dann braucht es keine (teure) TomTom-Ladersuche. */
+export function ampCovers(points) {
+  if (!hasAccess()) return false;
+  const step = Math.max(1, Math.floor(points.length / 200));
+  for (let i = 0; i < points.length; i += step) if (!Object.values(BOX).some(b => inBox(points[i], b))) return false;
+  return true;
+}

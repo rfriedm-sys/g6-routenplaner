@@ -145,13 +145,21 @@ async function slot() {
     await sleep(1000 - (now - starts[0]) + 5);
   }
 }
+// Ist das TomTom-Kontingent für die Suche aufgebraucht (403 „not enough credits“), 30 Minuten keine Suche mehr versuchen
+let blockedUntil = 0;
+export const searchBlocked = () => Date.now() < blockedUntil;
 async function getJSONRetry(url, opts, name) {
+  if (searchBlocked() && url.includes('/search/')) throw new Error(name + ': TomTom-Kontingent für die Suche aufgebraucht');
   const key = url + '|' + (opts?.body || '');
   const hit = memo.get(key);
   if (hit && Date.now() - hit.t < 600000) return hit.p;
   await slot();
   try { return await cachedJSON(url, opts, name); }
-  catch (e) { if (/^\S+ \S*: 429|: 429/.test(e.message)) { await sleep(1200); await slot(); return cachedJSON(url, opts, name); } throw e; }
+  catch (e) {
+    if (/: 403 .*credit/i.test(e.message)) blockedUntil = Date.now() + 30 * 60000;
+    if (/^\S+ \S*: 429|: 429/.test(e.message)) { await sleep(1200); await slot(); return cachedJSON(url, opts, name); }
+    throw e;
+  }
 }
 const kwOK = (c, minKW) => !minKW || c.maxKW >= minKW || c.maxKW === 0;
 export async function chargersAlong(points, o = {}) {

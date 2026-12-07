@@ -2,8 +2,8 @@
 // Ladeleistung, Lieblingsanbietern, Umweg und Belegung.
 import { S, providerOf, tariffOf, personalFactor, toDisplay, toEUR, priceFor, isAC } from './store.js';
 import { officialAlong, attachOfficial } from './official.js';
-import { ampAlong, attachAmp, hasLive, liveAvail } from './ampwhere.js';
-import { chargersAlong, chargersBySampling, chargersOCM, mergeSources, searchLog, searchStats, availability, route as calcRoute, dist, consumptionAt } from './tomtom.js';
+import { ampAlong, attachAmp, hasLive, liveAvail, ampCovers } from './ampwhere.js';
+import { searchBlocked, chargersAlong, chargersBySampling, chargersOCM, mergeSources, searchLog, searchStats, availability, route as calcRoute, dist, consumptionAt } from './tomtom.js';
 
 export function curveKW(soc) {
   const c = S.vehicle.curve;
@@ -69,9 +69,12 @@ export async function loadChargers(rt, cum, minKW) {
   }
   const errs = [], opt = { minKW, highKW: S.plan.minKW, maxDetourKm: S.plan.maxDetourKm };
   const settle = rs => rs.flatMap(r => r.status === 'fulfilled' ? r.value : (errs.push(r.reason?.message || String(r.reason)), []));
-  // 1) TomTom-Streckensuche und Open Charge Map parallel, je Abschnitt
+  // 1) TomTom-Streckensuche und Open Charge Map parallel, je Abschnitt.
+  //    Liegt die ganze Strecke in Ländern mit Ampwhere (RO, BG, GR, HU, MD, RS), reicht Ampwhere + Open Charge Map:
+  //    das spart TomTom-Kontingent und mehrere Sekunden.
+  const ampOnly = ampCovers(rt.points);
   const [tt, ocm] = await Promise.all([
-    Promise.allSettled(segs.map(([a, b]) => chargersAlong(rt.points.slice(a, b + 1), opt))).then(settle),
+    ampOnly ? [] : Promise.allSettled(segs.map(([a, b]) => chargersAlong(rt.points.slice(a, b + 1), opt))).then(settle),
     Promise.allSettled(segs.map(([a, b]) => chargersOCM(rt.points.slice(a, b + 1), opt))).then(settle),
   ]);
   let list = mergeSources(dedupe(tt), ocm);
@@ -85,6 +88,11 @@ export async function loadChargers(rt, cum, minKW) {
     await attachAmp(list);
     list = mergeSources(list, await ampAlong(rt.points, { minKW, maxKm: Math.max(S.plan.maxDetourKm, 2) }));
   } catch (e) { errs.push('Ampwhere: ' + e.message); }
+  // Ampwhere nicht erreichbar: doch TomTom fragen
+  if (ampOnly && !list.some(c => c.ampUid)) {
+    const more = await Promise.allSettled(segs.map(([a, b]) => chargersAlong(rt.points.slice(a, b + 1), opt))).then(settle);
+    list = mergeSources(list, dedupe(more));
+  }
   const place = c => {
     if (c.idx == null) { c.idx = nearestIndex(rt.points, c); c.offM = cum.d[c.idx]; }
     c.prov = providerOf(c.name, c.brands);
@@ -94,7 +102,7 @@ export async function loadChargers(rt, cum, minKW) {
   list.forEach(place);
   // 2) Lücken schließen: wo zwischen zwei brauchbaren Ladern (≥ 50 kW) mehr als 40 km nichts ist,
   //    dort zusätzlich per Umkreissuche suchen (TomTom liefert je Abfrage nur 20 Treffer)
-  if (rt.source === 'TomTom') {
+  if (rt.source === 'TomTom' && !ampOnly && !searchBlocked()) {
     const endM = cum.d[cum.d.length - 1];
     const good = list.filter(c => c.maxKW >= 50 || c.maxKW === 0).map(c => c.offM).sort((x, y) => x - y);
     const marks = [0, ...good, endM], gaps = [];

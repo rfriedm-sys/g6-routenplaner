@@ -12,8 +12,9 @@ import { serverHealth, serverFetch, whoAmI, serverUrl } from './server.js';
 import { VOICES, speakNatural, voiceState } from './voice.js';
 import { applyLang } from './i18n.js';
 
-export const VERSION = '0.11';
+export const VERSION = '0.11.1';
 const NEWS = [
+  ['0.11.1', ['In Rumänien, Bulgarien, Griechenland, Ungarn, Moldau und Serbien sucht die App Lader nur noch über Ampwhere und Open Charge Map – schneller und ohne TomTom-Kontingent', 'Ist das TomTom-Kontingent aufgebraucht, versucht die App 30 Minuten lang keine TomTom-Suche mehr (statt jedes Mal zu warten)']],
   ['0.11', ['Routenberechnung deutlich schneller: alle Routen gleichzeitig, die erste erscheint sofort; kurze Strecken ohne Ladebedarf ohne Ladersuche; Suchabfragen parallel und 10 Minuten zwischengespeichert; Wetter und Ampwhere laufen nebenher']],
   ['0.10.2', ['Neuer Name: EV Routeplaner, mit neuem App-Symbol']],
   ['0.10', ['Persönliche Zugangscodes: Ampwhere-Daten, natürliche Stimme und Abgleich nur noch mit gültigem Code. Tester per Einladungslink, einzeln sperrbar (Einstellungen → Zugang)']],
