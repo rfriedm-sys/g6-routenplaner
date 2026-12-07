@@ -6,6 +6,7 @@ import { obd } from './obd.js';
 import { $, $$, esc, fmtTime, fmtDur, fmtNum, toast, gmaps } from './util.js';
 import { slotsHTML, lastCar, addVia, showView, plan as planAgain } from './app.js';
 import { maneuverSVG, signpost, lanesHTML, roadShield } from './maneuver.js';
+import { speakNatural, prefetch } from './voice.js';
 import { LeafletNavMap, GLNavMap, loadMapLibre } from './navmap.js';
 const L = (de, en) => (S.navLang === 'de' ? de : en);   // Sprache der Ansagen
 
@@ -81,7 +82,11 @@ export class Nav {
     this.watch = navigator.geolocation.watchPosition(p => this.onPos(p), e => { $('#navGps').textContent = 'GPS: ' + e.message; }, { enableHighAccuracy: true, maximumAge: 1000, timeout: 20000 });
   }
   say(t) {
-    if (!this.sound || !window.speechSynthesis) return;
+    if (!this.sound) return;
+    speakNatural(t, () => this.sayBrowser(t));
+  }
+  sayBrowser(t) {
+    if (!window.speechSynthesis) return;
     const u = new SpeechSynthesisUtterance(t); u.lang = S.navLang === 'de' ? 'de-DE' : 'en-GB'; u.rate = 1.0;
     const v = speechSynthesis.getVoices().find(x => x.lang?.replace('_', '-').startsWith(u.lang.slice(0, 2)) && /en-GB|de-DE/.test(x.lang.replace('_', '-'))) || speechSynthesis.getVoices().find(x => x.lang?.startsWith(u.lang.slice(0, 2))); if (v) u.voice = v;
     speechSynthesis.cancel(); speechSynthesis.speak(u);
@@ -240,7 +245,11 @@ export class Nav {
     const n = this.nextInstr();
     if (n) for (const th of [1000, 300, 60]) {
       const key = n.idx + '@' + th;
-      if (n.d <= th && n.d > th * 0.4 && !this.spoken.has(key)) { this.spoken.add(key); this.say(this.instrText(n.i, n.d)); break; }
+      if (n.d <= th && n.d > th * 0.4 && !this.spoken.has(key)) { this.spoken.add(key); this.say(this.instrText(n.i, th)); break; }
+    }
+    if (n && this.prefIdx !== n.idx) {
+      this.prefIdx = n.idx;
+      prefetch([n, n.after && { i: n.after }].filter(Boolean).flatMap(x => [1000, 300, 60].map(th => this.instrText(x.i, th))));
     }
   }
   nextInstr() {
@@ -251,8 +260,11 @@ export class Nav {
   }
   instrText(i, d) {
     const en = S.navLang !== 'de';
-    const m = d > 950 ? (en ? `In ${(d / 1000).toFixed(1).replace('.0', '')} kilometres` : `In ${fmtNum(d / 1000, 1)} Kilometern`) : d > 80 ? (en ? `In ${Math.round(d / 50) * 50} metres` : `In ${Math.round(d / 50) * 50} Metern`) : (en ? 'Now' : 'Jetzt');
-    return `${m}, ${i.msg.charAt(0).toLowerCase() + i.msg.slice(1)}`;
+    const msg = i.msg.replace(/\s+/g, ' ').trim();
+    if (d <= 80) return msg;                         // direkt davor: nur die Anweisung, wie ein echtes Navi
+    const m = d > 950 ? (en ? (d < 1500 ? 'In one kilometre' : `In ${(d / 1000).toFixed(1).replace('.0', '')} kilometres`) : (d < 1500 ? 'In einem Kilometer' : `In ${fmtNum(d / 1000, 1)} Kilometern`))
+      : (en ? `In ${Math.round(d / 50) * 50} metres` : `In ${Math.round(d / 50) * 50} Metern`);
+    return `${m}, ${msg.charAt(0).toLowerCase() + msg.slice(1)}`;
   }
   remainingSec(toOff) {
     // Restzeit über die Anweisungen (kumulierte Zeiten von TomTom) interpolieren

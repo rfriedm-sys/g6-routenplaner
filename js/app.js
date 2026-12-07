@@ -9,9 +9,11 @@ import { makeLink, checkImport } from './transfer.js';
 import { hasLive, liveAvail } from './ampwhere.js';
 import { startSync, push as syncPush, pull as syncPull, newSyncId, syncState } from './sync.js';
 import { serverHealth } from './server.js';
+import { VOICES, speakNatural, voiceState } from './voice.js';
 
-export const VERSION = '0.8.3';
+export const VERSION = '0.9';
 const NEWS = [
+  ['0.9', ['Natürliche Stimme für die Ansagen (Deepgram Aura über deinen eigenen Server) – deutlich flüssiger als die Browser-Stimme. Stimme wählbar unter Einstellungen → Warnungen unterwegs, mit Hörprobe', 'Ansagen werden vorab geladen und kommen ohne Verzögerung; direkt vor dem Abbiegen nur noch die Anweisung selbst („Turn right onto …“)']],
   ['0.8.3', ['Die drehbare Navigationskarte ist jetzt Standard (der Hinweis „Test-Karte“ entfällt). Die flache Karte bleibt als Ausweichlösung in den Einstellungen und springt automatisch ein, wenn ein Browser die drehbare nicht darstellen kann']],
   ['0.8.2', ['Ampwhere: DC-Preise aller Anbieter werden erkannt (OMV, PPC, Renovatio, MOL usw.)']],
   ['0.8.1', ['Anbieter-Tarife werden täglich automatisch mit den aktuellen Ampwhere-Preisen gefüllt (von Hand gesetzte Preise bleiben fest)', 'Fahrtrichtung: Karte dreht jetzt nach dem Straßenverlauf statt nach dem GPS-Kurs – kein Schrägstellen mehr in Kurven, Position liegt auf der Straße', 'Abweichung von der Route wird auf langen Geraden genauer erkannt']],
@@ -546,6 +548,15 @@ function renderSettings() {
   $('#inKey').value = S.tomtomKey;
   $('#inWarnSpeed').checked = S.warn.speed; $('#inWarnSpeed').onchange = e => { S.warn.speed = e.target.checked; save(); };
   $('#inSpeedTol').value = S.warn.speedTol; $('#inSpeedTol').onchange = e => { S.warn.speedTol = +e.target.value; save(); };
+  S.voice = S.voice || { mode: 'cloud', speaker: 'thalia' };
+  $('#inVoiceMode').value = S.voice.mode; $('#inVoiceMode').onchange = e => { S.voice.mode = e.target.value; save(); };
+  $('#inVoiceSpeaker').innerHTML = VOICES.map(([k, n]) => `<option value="${k}" ${k === S.voice.speaker ? 'selected' : ''}>${n}</option>`).join('');
+  $('#inVoiceSpeaker').onchange = e => { S.voice.speaker = e.target.value; save(); };
+  $('#btnVoiceTest').onclick = async () => {
+    const txt = S.navLang === 'de' ? 'In 300 Metern rechts abbiegen auf die Strada Caracal.' : 'In 300 metres, turn right onto Strada Caracal. Then, at the roundabout, take the second exit.';
+    await speakNatural(txt, () => { const u = new SpeechSynthesisUtterance(txt); u.lang = S.navLang === 'de' ? 'de-DE' : 'en-GB'; speechSynthesis.speak(u); });
+    $('#voiceInfo').textContent = voiceState.error ? 'Natürliche Stimme nicht erreichbar (' + voiceState.error + ') – Browser-Stimme verwendet.' : (S.voice.mode === 'cloud' && S.navLang !== 'de' ? 'Natürliche Stimme aktiv.' : 'Browser-Stimme aktiv' + (S.navLang === 'de' ? ' (die natürliche Stimme gibt es nur auf Englisch).' : '.'));
+  };
   $('#inNavLang').value = S.navLang || 'en'; $('#inNavLang').onchange = e => { S.navLang = e.target.value; save(); toast(S.navLang === 'de' ? 'Ansagen auf Deutsch – gilt ab der nächsten Routenberechnung' : 'Announcements in English – applies from the next route calculation'); };
   $('#inNavGL').checked = S.navMap === 'gl'; $('#inNavGL').onchange = e => { S.navMap = e.target.checked ? 'gl' : 'leaflet'; save(); toast('Wird beim nächsten Laden der Seite aktiv'); };
   $('#inPreheat').checked = S.warn.preheat; $('#inPreheat').onchange = e => { S.warn.preheat = e.target.checked; save(); };
