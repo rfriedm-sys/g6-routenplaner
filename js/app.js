@@ -12,8 +12,9 @@ import { serverHealth, serverFetch, whoAmI, serverUrl } from './server.js';
 import { VOICES, speakNatural, voiceState } from './voice.js';
 import { applyLang } from './i18n.js';
 
-export const VERSION = '0.12.2';
+export const VERSION = '0.12.3';
 const NEWS = [
+  ['0.12.3', ['Fehler behoben: Ladeplanung brach mit „reading 0“ ab (Ladekurve des Fahrzeugs wurde bei der Datenprüfung beschädigt und wird jetzt wiederhergestellt)']],
   ['0.12.2', ['Sicherheit: strengere Inhaltsregeln für die Seite (fremder Code kann nicht mehr ausgeführt werden), Daten aus Übertragungs-Links und Abgleich werden geprüft', 'Server: Fehlversuche bei Zugangscodes werden gebremst, Ampwhere wird höchstens alle 45 s abgefragt, Abgleich-Schreibvorgänge begrenzt']],
   ['0.12', ['Reichweite auf der Route: gelbe Marke, wo der Akku unter die Reserve fällt, rote bei 0 % (Prognose mit deinem Live-Verbrauch und den geplanten Stopps)', 'Schnelllader der nächsten 80 km auf der Navi-Karte, mit freien Punkten und Ampelfarbe', 'Schnellere Route unterwegs (ab 3 min) wird angeboten: Übernehmen, Anzeigen, Ablehnen – nach 15 s automatisch übernommen (abschaltbar)', 'Navigation läuft nach Neuladen oder Neustart des Autos innerhalb von 20 min von selbst weiter', 'Karte hell am Tag, dunkel in der Nacht (nach Sonnenstand)', 'Autobahnen und Fähren meiden', 'Kein Ladestand vom Auto nach 90 s: Abfrage mit −5/−1/+1/+5', 'Ansage bei Ankunft am Ziel']],
   ['0.11.1', ['In Rumänien, Bulgarien, Griechenland, Ungarn, Moldau und Serbien sucht die App Lader nur noch über Ampwhere und Open Charge Map – schneller und ohne TomTom-Kontingent', 'Ist das TomTom-Kontingent aufgebraucht, versucht die App 30 Minuten lang keine TomTom-Suche mehr (statt jedes Mal zu warten)']],

@@ -106,7 +106,15 @@ export function sanitizeState(s = state) {
     if (t.night) t.night = { price: t.night.price === '' || t.night.price == null ? '' : num(t.night.price), from: hhmm(t.night.from) || '22:00', to: hhmm(t.night.to) || '07:00' };
     if (t.extra) t.extra = (Array.isArray(t.extra) ? t.extra : []).map(w => str(w, 40));
   }
-  if (s.vehicle) for (const k of Object.keys(s.vehicle)) if (k === 'name') s.vehicle[k] = str(s.vehicle[k], 60); else if (typeof s.vehicle[k] !== 'boolean') s.vehicle[k] = num(s.vehicle[k]);
+  // Fahrzeug: Zahlen bleiben Zahlen, Listen (z. B. Ladekurve) bleiben Listen; Kaputtes → Standardwert
+  if (s.vehicle && typeof s.vehicle === 'object') for (const k of Object.keys(s.vehicle)) {
+    const d = DEFAULTS.vehicle[k], v = s.vehicle[k];
+    if (Array.isArray(d)) { if (!Array.isArray(v) || !v.length) s.vehicle[k] = structuredClone(d); }
+    else if (typeof d === 'string' || k === 'name') s.vehicle[k] = str(v, 60);
+    else if (typeof v === 'string' && v.trim() !== '' && Number.isFinite(+v)) s.vehicle[k] = +v;
+    else if (typeof v === 'number' && !Number.isFinite(v)) s.vehicle[k] = d ?? 0;
+  }
+  if (s.vehicle) for (const [k, d] of Object.entries(DEFAULTS.vehicle)) if (Array.isArray(d) && !Array.isArray(s.vehicle[k])) s.vehicle[k] = structuredClone(d);
   if (!s.stationPrices || typeof s.stationPrices !== 'object') s.stationPrices = {};
   for (const [k, v] of Object.entries(s.stationPrices)) {
     if (!/^-?\d{1,3}\.\d{4},-?\d{1,3}\.\d{4}$/.test(k) || !v || typeof v !== 'object') { delete s.stationPrices[k]; continue; }
