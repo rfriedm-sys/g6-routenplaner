@@ -13,8 +13,9 @@ import { serverHealth, serverFetch, whoAmI, serverUrl } from './server.js';
 import { VOICES, speakNatural, voiceState } from './voice.js';
 import { applyLang } from './i18n.js';
 
-export const VERSION = '0.13.3';
+export const VERSION = '0.13.4';
 const NEWS = [
+  ['0.13.4', ['Planen aufgeräumt: Start/Ziel und Abfahrt/Akku nebeneinander, Route- und Ladeoptionen eingeklappt mit Kurzfassung', '„Meine Orte“ statt Adressbuch-Knopf plus Zuletzt-Liste (beides im selben Fenster)', 'Kein doppelter OBD-Knopf mehr: „OBD verbinden“ oben ist blau hervorgehoben, solange nicht verbunden']],
   ['0.13.2', ['EUR/RON: BNR-Tageskurs (über bnr.ro bzw. cursbnr.ro) mit 4 Nachkommastellen, täglich automatisch (Laden & Tarife, „Jetzt holen“)', 'OBD: bekannter Adapter wird nach dem Start 2 Minuten lang alle 15 s still gesucht', 'OBD nicht verbunden: großer Knopf „OBD verbinden“ unter Planen, in der Navigation die Akku-Anzeige antippen', 'Diensttest zeigt, ob der Browser stilles Wiederverbinden kann']],
   ['0.13', ['Neues Design „reduziert“: Schrift Inter, ruhige Flächen ohne Rahmen, blaue Akzentfarbe', 'Tag- und Nachtansicht für die ganze App und die Karten: automatisch nach Sonnenstand, unter Einstellungen → Dienste & App auch fest auf Tag oder Nacht', 'Einstellungen als Übersicht mit sechs Kacheln (Fahrzeug, Laden, Navigation, Adressbuch, Konto, Dienste) – jede Kachel zeigt den aktuellen Stand, Probleme stehen oben']],
   ['0.12.6', ['Spart TomTom-Kontingent: Adresssuche über OpenStreetMap (Photon); findet sie nichts, kannst du gezielt „mit TomTom suchen“ antippen', 'Ladersuche außerhalb der Ampwhere-Länder zuerst über Open Charge Map, TomTom nur noch für Lücken über 40 km (eine Abfrage je Lücke)']],
@@ -200,8 +201,7 @@ function renderVias() {
   });
 }
 function fillLists() {
-  $('#btnBook').textContent = `★ Adressbuch (${S.favorites.length})`;
-  $('#selRecent').innerHTML = `<option value="">🕘 Zuletzt (${S.recent.length})</option>` + S.recent.map((f, i) => `<option value="${i}">${esc(f.name)}</option>`).join('');
+  $('#btnBook').textContent = S.uiLang === 'en' ? 'My places' : 'Meine Orte';   // Adressbuch und zuletzt angefahren im selben Fenster
   const h = S.favorites.find(f => f.kind === 'home'), w = S.favorites.find(f => f.kind === 'work');
   $('#btnHome').title = h ? h.addr || h.name : 'Noch nicht gespeichert';
   $('#btnWork').title = w ? w.addr || w.name : 'Noch nicht gespeichert';
@@ -269,9 +269,16 @@ $$('[data-clear]').forEach(b => b.onclick = () => { if (b.dataset.clear === 'inS
 $('#btnVia').onclick = () => addVia();
 $('#btnSwap').onclick = () => { const s = app.start, d = app.dest; setStart(d); app.dest = s; $('#inDest').value = s?.name || ''; drawMarkers(); };
 $('#btnBook').onclick = openBook;
+// Kurzfassung der eingeklappten Optionen „Route und Laden“
+export function renderOptSum() {
+  const P = S.plan, en = S.uiLang === 'en';
+  const rt = { fastest: en ? 'fastest' : 'schnellste', eco: en ? 'eco' : 'sparsam', shortest: en ? 'shortest' : 'kürzeste' }[P.routeType] || '';
+  const av = [P.avoidTolls && (en ? 'no tolls' : 'ohne Maut'), P.avoidMotorways && (en ? 'no motorways' : 'ohne Autobahn'), P.avoidFerries && (en ? 'no ferries' : 'ohne Fähre')].filter(Boolean);
+  $('#optSum').textContent = ` · ${rt}, max. ${P.maxSpeed} km/h${av.length ? ', ' + av.join(', ') : ''} · ${en ? 'chargers from' : 'Lader ab'} ${P.minKW} kW, ${en ? 'reserve' : 'Reserve'} ${P.reserve} %, ${en ? 'charge to' : 'laden bis'} ${P.chargeTo} %`;
+}
+document.querySelector('#planOpts').addEventListener('change', () => setTimeout(renderOptSum, 0));
 $('#btnHome').onclick = () => quick('home');
 $('#btnWork').onclick = () => quick('work');
-$('#selRecent').onchange = e => { const f = S.recent[e.target.value]; if (f) setDest(f); e.target.value = ''; };
 $('#btnFav').onclick = () => { if (!app.dest) return toast('Erst ein Ziel wählen.'); saveToBook(app.dest); };
 $('#btnHere').onclick = async () => {
   const p = await gpsOnce(); if (!p) return toast('Kein GPS.');
@@ -307,8 +314,7 @@ $('#inDepart').value = nowLocal();
 // Akku vom Auto
 export function updateCarInfo() {
   const c = obd.connected ? { ...obd.data, t: obd.lastUpdate } : lastCar();
-  $('#obdPrompt').classList.toggle('hidden', obd.connected || !obd.supported);
-  if (!c || c.soc == null) { $('#carInfo').textContent = 'Kein Wert vom Auto – OBD verbinden oder Akku von Hand eintragen.'; return; }
+  if (!c || c.soc == null) { $('#carInfo').textContent = S.uiLang === 'en' ? 'No value from the car – tap “Connect OBD” at the top or enter it.' : 'Kein Wert vom Auto – oben „OBD verbinden“ tippen oder eintragen.'; return; }
   const ago = Math.round((Date.now() - c.t) / 60000);
   $('#carInfo').innerHTML = `Vom Auto: <b>${fmtNum(c.soc)} %</b> (${ago < 1 ? 'gerade' : 'vor ' + ago + ' min'})` + (c.odo ? ` · ${c.odo.toLocaleString('de-DE')} km` : '') + (c.batTMax != null ? ` · Akku ${fmtNum(c.batTMax, 0)} °C` : '');
   if ($('#inSoc')._auto !== false) $('#inSoc').value = Math.round(c.soc);
@@ -612,7 +618,8 @@ function gmapsRoute(p) {
 }
 
 // ---------------- OBD-Anzeige ----------------
-function obdChip(level, text) { const c = $('#obdChip'); c.className = 'chip ' + (level || ''); $('#obdText').textContent = text; }
+function obdChip(level, text) { const c = $('#obdChip'); c.className = 'chip ' + (level || '') + (!obd.connected && obd.supported && level !== 'ok' ? ' cta' : ''); $('#obdText').textContent = text; }
+if (!obd.connected && obd.supported) $('#obdChip').classList.add('cta');
 $('#obdChip').onclick = () => obd.connected ? showView('settings', 'vehicle') : obd.connect(true);
 obd.addEventListener('status', e => obdChip(e.detail.level === 'ok' ? 'ok' : e.detail.level === 'bad' ? 'bad' : 'warn', e.detail.msg.length > 28 ? e.detail.msg.slice(0, 28) + '…' : e.detail.msg));
 obd.addEventListener('data', e => {
@@ -845,7 +852,6 @@ $('#btnOcmSave').onclick = async () => {
 $('#btnOcmDel').onclick = () => { S.ocmKey = ''; save(); $('#inOcm').value = ''; $('#ocmStatus').textContent = 'entfernt'; };
 $('#btnKeyDel').onclick = () => { S.tomtomKey = ''; save(); $('#inKey').value = ''; refreshTiles(); keyHint(); };
 $('#btnObdConnect').onclick = () => obd.connect(true);
-$('#obdPrompt').onclick = () => obd.connect(true);
 obd.addEventListener('status', () => updateCarInfo());
 obd.addEventListener('disconnected', () => updateCarInfo());
 $('#btnObdDisconnect').onclick = () => obd.disconnect();
@@ -918,9 +924,9 @@ export const stats = new Stats();
 if (!S.glDefault) { S.glDefault = true; if (new URLSearchParams(location.search).get('beta') !== '0') S.navMap = 'gl'; save(); }
 $('#ver').textContent = 'v' + VERSION + (S.navMap !== 'gl' ? ' · flache Karte' : '');
 S.favorites.forEach(f => { if (!f.kind) f.kind = 'fav'; if (!f.addr) f.addr = ''; });
-renderProvChips(); fillLists(); keyHint(); updateCarInfo(); refreshFx(); setInterval(() => refreshFx(), 3 * 3600000);
+renderProvChips(); fillLists(); keyHint(); updateCarInfo(); refreshFx(); renderOptSum(); setInterval(() => refreshFx(), 3 * 3600000);
 // Sprache der Oberfläche
-function setUiLang(l) { S.uiLang = l; save(); applyLang(document.body); $('#btnLang').textContent = l === 'en' ? 'DE' : 'EN'; $('#inUiLang').value = l; }
+function setUiLang(l) { S.uiLang = l; save(); fillLists(); renderOptSum(); updateCarInfo(); applyLang(document.body); $('#btnLang').textContent = l === 'en' ? 'DE' : 'EN'; $('#inUiLang').value = l; }
 $('#btnLang').onclick = () => setUiLang(S.uiLang === 'en' ? 'de' : 'en');
 $('#inUiLang').onchange = e => setUiLang(e.target.value);
 $('#inTheme').value = S.theme || 'auto';

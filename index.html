@@ -29,41 +29,46 @@
 <!-- ================= PLANEN ================= -->
 <main id="view-plan" class="view on">
   <section class="card">
-    <h2>Fahrt</h2>
     <div id="keyHint" class="hint warn hidden">Ohne TomTom-Schlüssel plane ich mit OpenStreetMap (ohne Verkehr und ohne Belegung). Schlüssel unter <a href="#" data-goto="settings" data-sec="app">Einstellungen</a> eintragen.</div>
-    <label>Start</label>
-    <div class="row">
-      <div class="ac grow"><input id="inStart" placeholder="Standort des Autos" autocomplete="off"><div class="acList"></div></div>
-      <button id="btnHere" class="btn">Hier</button>
-      <button class="btn icon" data-clear="inStart">✕</button>
-    </div>
-    <div id="vias"></div>
-    <label>Ziel</label>
-    <div class="row">
-      <div class="ac grow"><input id="inDest" placeholder="Adresse, Ort oder Klick auf die Karte" autocomplete="off"><div class="acList"></div></div>
-      <button id="btnFav" class="btn icon" title="Als Favorit speichern">☆</button>
-      <button class="btn icon" data-clear="inDest">✕</button>
-    </div>
-    <div class="row">
-      <button id="btnHome" class="btn">🏠 Zuhause</button>
-      <button id="btnWork" class="btn">💼 Arbeit</button>
-      <button id="btnBook" class="btn grow">★ Adressbuch</button>
-      <select id="selRecent" class="grow"><option value="">🕘 Zuletzt</option></select>
-      <button id="btnSwap" class="btn icon" title="Start und Ziel tauschen">⇄</button>
-    </div>
-    <button id="btnVia" class="btn small">+ Zwischenziel</button>
-
-    <div class="grid2">
-      <div>
+    <div class="planTop">
+      <div class="planWhere">
+        <label>Start</label>
+        <div class="row nowrap">
+          <div class="ac grow"><input id="inStart" placeholder="Standort des Autos" autocomplete="off"><div class="acList"></div></div>
+          <button id="btnHere" class="btn">Hier</button>
+          <button class="btn icon" data-clear="inStart" aria-label="Start löschen">✕</button>
+        </div>
+        <div id="vias"></div>
+        <label>Ziel</label>
+        <div class="row nowrap">
+          <div class="ac grow"><input id="inDest" placeholder="Adresse oder Ort" autocomplete="off"><div class="acList"></div></div>
+          <button id="btnFav" class="btn icon" title="Im Adressbuch speichern" aria-label="Im Adressbuch speichern">☆</button>
+          <button class="btn icon" data-clear="inDest" aria-label="Ziel löschen">✕</button>
+        </div>
+        <div class="row quick">
+          <button id="btnHome" class="btn">Zuhause</button>
+          <button id="btnWork" class="btn">Arbeit</button>
+          <button id="btnBook" class="btn">Adressbuch</button>
+          <button id="btnVia" class="btn">+ Zwischenziel</button>
+          <button id="btnSwap" class="btn icon" title="Start und Ziel tauschen" aria-label="Start und Ziel tauschen">⇄</button>
+        </div>
+      </div>
+      <div class="planWhen">
         <label>Abfahrt</label>
         <input id="inDepart" type="datetime-local">
         <div class="grid2">
-          <div><label>Akku bei Start %</label><div class="row"><input id="inSoc" type="number" min="1" max="100"><button id="btnSocAuto" class="btn">Auto</button></div></div>
+          <div><label>Akku bei Start %</label><div class="row nowrap"><input id="inSoc" type="number" min="1" max="100"><button id="btnSocAuto" class="btn" title="Wert vom Auto übernehmen">Auto</button></div></div>
           <div><label>Akku am Ziel %</label><input id="inDestSoc" type="number" min="0" max="100"></div>
         </div>
-        <div id="carInfo" class="small muted"></div>
-        <button id="obdPrompt" class="btn primary hidden" style="margin-top:8px;width:100%">OBD verbinden (ein Tipp)</button>
-        <div class="grid2">
+        <div id="carInfo" class="small muted mt"></div>
+      </div>
+    </div>
+    <details id="planOpts" class="opts mt">
+      <summary><b>Route und Laden</b> <span id="optSum" class="muted"></span></summary>
+      <div class="optsBody">
+        <div>
+          <h3>Route</h3>
+          <div class="grid2">
           <div><label>Reserve am Lader %</label><input id="inReserve" type="number" min="3" max="40"></div>
           <div><label>Max. Tempo km/h</label><input id="inMaxSpeed" type="number" min="60" max="200" step="10"></div>
           <div><label>Routenart</label><select id="inRouteType"><option value="fastest">Schnellste</option><option value="eco">Sparsam</option><option value="shortest">Kürzeste</option></select></div>
@@ -71,20 +76,22 @@
         <label class="check"><input id="inMotorways" type="checkbox"> Autobahnen meiden</label>
         <label class="check"><input id="inFerries" type="checkbox"> Fähren meiden</label></div>
         </div>
-      </div>
-      <div>
-        <label>Ladeanbieter <small class="muted">(antippen = an/aus · ★ = bevorzugt)</small></label>
-        <div id="provChips" class="chips"></div>
-        <label class="check"><input id="inOnlyFavs" type="checkbox"> nur bevorzugte Anbieter</label>
-        <div class="grid2">
+        </div>
+        <div>
+          <h3>Laden</h3>
+          <div class="grid2">
           <div><label>Mindestleistung Lader</label><select id="inMinKW"><option value="11">11 kW (auch AC)</option><option value="22">22 kW (auch AC)</option><option>50</option><option>100</option><option>150</option><option>200</option><option>250</option><option>300</option></select></div>
           <div><label>Bevorzugte Ladeleistung</label><select id="inPrefKW"><option>150</option><option>200</option><option>250</option><option>300</option><option>400</option></select></div>
           <div><label>Lader max. neben der Strecke</label><select id="inDetour"><option value="2">2 km</option><option value="5">5 km</option><option value="10">10 km</option><option value="20">20 km</option></select></div>
           <div><label>Mindestens frei am Stopp</label><select id="inMinFree"><option value="1">1 Säule</option><option value="2">2 Säulen</option><option value="3">3 Säulen</option></select></div>
           <div><label>Laden höchstens bis</label><select id="inChargeTo"><option>70</option><option>75</option><option>80</option><option>85</option><option>90</option><option>100</option></select></div>
         </div>
+          <label>Ladeanbieter <small class="muted">(antippen = an/aus · ★ = bevorzugt)</small></label>
+        <div id="provChips" class="chips"></div>
+        <label class="check"><input id="inOnlyFavs" type="checkbox"> nur bevorzugte Anbieter</label>
+        </div>
       </div>
-    </div>
+    </details>
     <div class="row mt">
       <button id="btnPlan" class="btn primary big">Routen berechnen</button>
       <button id="btnNavStart" class="btn go big hidden">🧭 Navigation starten</button>
