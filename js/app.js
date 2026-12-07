@@ -12,8 +12,9 @@ import { serverHealth, serverFetch, whoAmI, serverUrl } from './server.js';
 import { VOICES, speakNatural, voiceState } from './voice.js';
 import { applyLang } from './i18n.js';
 
-export const VERSION = '0.10.2';
+export const VERSION = '0.11';
 const NEWS = [
+  ['0.11', ['Routenberechnung deutlich schneller: alle Routen gleichzeitig, die erste erscheint sofort; kurze Strecken ohne Ladebedarf ohne Ladersuche; Suchabfragen parallel und 10 Minuten zwischengespeichert; Wetter und Ampwhere laufen nebenher']],
   ['0.10.2', ['Neuer Name: EV Routeplaner, mit neuem App-Symbol']],
   ['0.10', ['Persönliche Zugangscodes: Ampwhere-Daten, natürliche Stimme und Abgleich nur noch mit gültigem Code. Tester per Einladungslink, einzeln sperrbar (Einstellungen → Zugang)']],
   ['0.9.4', ['Oberfläche auf Deutsch oder Englisch: Knopf DE/EN oben neben „OBD“ oder unter Einstellungen', '„Navigation starten“ steht jetzt in „Planen“ direkt neben „Routen berechnen“']],
@@ -279,15 +280,24 @@ export async function plan(opts = {}) {
   if (!app.dest) return toast('Bitte ein Ziel wählen.');
   $('#btnPlan').disabled = true;
   try {
-    status('Standort und Wetter …');
-    const start = app.start || (await gpsOnce()) || lastCar()?.pos;
+    const t0 = performance.now();
+    status('Standort …');
+    // Ampwhere-Daten schon jetzt im Hintergrund holen (sonst wartet die Ladersuche darauf)
+    import('./ampwhere.js').then(A => A.ampPrefetch([app.start, app.gps, nav.gps, app.dest, ...app.vias])).catch(() => {});
+    // frische Position aus der Navigation nehmen statt neu zu messen
+    const fresh = nav.gps && Date.now() - (nav.gps.t || 0) < 120000 ? nav.gps : null;
+    const start = app.start || fresh || (await gpsOnce()) || lastCar()?.pos;
     if (!start) throw new Error('Kein Startpunkt (GPS aus?). Bitte Start eintragen.');
     const locs = [start, ...app.vias.filter(Boolean), app.dest];
     const socIn = +$('#inSoc').value;
     if (!socIn) throw new Error('Bitte Akku bei Start eintragen oder OBD verbinden.');
     app.startSoc = socIn;
-    const [w1, w2] = await Promise.all([TT.temperatureAt(start), TT.temperatureAt(app.dest)]);
-    app.tempC = [w1?.t, w2?.t].filter(x => x != null).reduce((a, b, _, arr) => a + b / arr.length, 0) || 15;
+    // Wetter läuft parallel zur Routenberechnung; bis es da ist, gilt der letzte Wert
+    const weather = Promise.all([TT.temperatureAt(start), TT.temperatureAt(app.dest)]).then(([w1, w2]) => {
+      app.tempC = [w1?.t, w2?.t].filter(x => x != null).reduce((a, b, _, arr) => a + b / arr.length, 0) || 15;
+    }).catch(() => {});
+    if (app.tempC == null) await Promise.race([weather, new Promise(r => setTimeout(r, 1500))]);
+    app.tempC = app.tempC ?? 15;
     const factor = S.useFactor ? personalFactor() : 1;
     const dep = new Date($('#inDepart').value);
     const departAt = dep > new Date(Date.now() + 5 * 60000) ? dep.toISOString().slice(0, 19) : null;
@@ -304,15 +314,20 @@ export async function plan(opts = {}) {
     app.lastOpt = { ...ropt, startSoc: socIn, departTime };
     Object.assign(TT.searchStats, { along: 0, near: 0, calls: 0, ocm: 0 });
     const idxs = opts.only != null ? [opts.only] : app.routes.map((_, i) => i);
-    for (const i of idxs) {
-      status(`Ladestopps für Route ${'ABC'[i]} …`);
+    status(`Ladestopps für ${idxs.length > 1 ? idxs.length + ' Routen' : 'die Route'} …`);
+    // alle Routen gleichzeitig planen; die erste fertige wird sofort angezeigt
+    let shown = false;
+    await Promise.all(idxs.map(async i => {
       app.plans[i] = await planFull(app.routes[i], locs, { ...app.lastOpt, fixed: app.fixed[i], avoid: app.avoid, chargers: opts.reuse ? app.plans[i]?.chargers : null });
-    }
+      if (!shown && opts.only == null) { shown = true; app.sel = i; renderAll(); status(`Route ${'ABC'[i]} fertig – weitere werden berechnet …`); }
+    }));
     if (opts.only == null) app.sel = bestIndex();
     const n = app.plans.reduce((a, p) => a + (p?.chargers?.length || 0), 0);
     const errs = [...new Set(app.plans.flatMap(p => p?.searchErrors || []))];
     if (!n && errs.length) { status('Keine Ladestationen gefunden. TomTom meldet: ' + esc(errs.slice(0, 3).join(' / ')), 'bad'); renderAll(); return; }
-    status(`Fertig: ${n} Lader entlang der Strecken gefunden${TT.hasKey() ? ` (Streckensuche ${TT.searchStats.along}, Umkreissuche ${TT.searchStats.near}${TT.hasOCM() ? `, Open Charge Map ${TT.searchStats.ocm || 0}` : ''}, ${TT.searchStats.calls} Abfragen${errs.length ? ' · Fehler: ' + esc(errs[0]) : ''}), Belegung live von TomTom` : ' (OpenStreetMap, ohne Belegung)'}. Fahrzeiten ${TT.hasKey() ? 'inkl. aktuellem Verkehr' : 'ohne Verkehr'} · ${fmtNum(app.tempC, 0)} °C · Faktor ${fmtNum(factor, 2)}.`);
+    const secs = ((performance.now() - t0) / 1000).toFixed(1);
+    if (app.plans.every(p => !p || p.noCharge)) { status(`Fertig in ${secs} s: Der Akku reicht bis zum Ziel, keine Ladestopps nötig · ${fmtNum(app.tempC, 0)} °C.`); renderAll(); return; }
+    status(`Fertig in ${secs} s: ${n} Lader entlang der Strecken gefunden${TT.hasKey() ? ` (Streckensuche ${TT.searchStats.along}, Umkreissuche ${TT.searchStats.near}${TT.hasOCM() ? `, Open Charge Map ${TT.searchStats.ocm || 0}` : ''}, ${TT.searchStats.calls} Abfragen${errs.length ? ' · Fehler: ' + esc(errs[0]) : ''}), Belegung live von TomTom` : ' (OpenStreetMap, ohne Belegung)'}. Fahrzeiten ${TT.hasKey() ? 'inkl. aktuellem Verkehr' : 'ohne Verkehr'} · ${fmtNum(app.tempC, 0)} °C · Faktor ${fmtNum(factor, 2)}.`);
     renderAll();
   } catch (e) {
     console.error(e); status('Fehler: ' + esc(e.message), 'bad');

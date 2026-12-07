@@ -124,9 +124,34 @@ async function routeOSRM(locations, o) {
 export const searchLog = [];   // letzte Fehler/Ergebnisse der Ladesuche (für die Anzeige)
 export const searchStats = { along: 0, near: 0, calls: 0, errors: [] };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+// Zwischenspeicher (10 min) für Suchabfragen: gleiche Abschnitte bei Alternativrouten und Neuplanung kosten nichts
+const memo = new Map();
+async function cachedJSON(url, opts, name) {
+  const key = url + '|' + (opts?.body || '');
+  const hit = memo.get(key);
+  if (hit && Date.now() - hit.t < 600000) return hit.p;
+  const p = getJSON(url, opts, name);
+  memo.set(key, { t: Date.now(), p });
+  p.catch(() => memo.delete(key));
+  if (memo.size > 300) memo.delete(memo.keys().next().value);
+  return p;
+}
+// TomTom-Suche: höchstens 5 Abfragen je Sekunde (Grenze des kostenlosen Schlüssels), dafür alles parallel statt nacheinander
+const starts = [];
+async function slot() {
+  for (;;) {
+    const now = Date.now(); while (starts.length && now - starts[0] > 1000) starts.shift();
+    if (starts.length < 5) { starts.push(now); return; }
+    await sleep(1000 - (now - starts[0]) + 5);
+  }
+}
 async function getJSONRetry(url, opts, name) {
-  try { return await getJSON(url, opts, name); }
-  catch (e) { if (/^\S+ \S*: 429|: 429/.test(e.message)) { await sleep(1200); return getJSON(url, opts, name); } throw e; }
+  const key = url + '|' + (opts?.body || '');
+  const hit = memo.get(key);
+  if (hit && Date.now() - hit.t < 600000) return hit.p;
+  await slot();
+  try { return await cachedJSON(url, opts, name); }
+  catch (e) { if (/^\S+ \S*: 429|: 429/.test(e.message)) { await sleep(1200); await slot(); return cachedJSON(url, opts, name); } throw e; }
 }
 const kwOK = (c, minKW) => !minKW || c.maxKW >= minKW || c.maxKW === 0;
 export async function chargersAlong(points, o = {}) {
@@ -159,10 +184,8 @@ export async function chargersBySampling(points, o = {}) {
   for (let i = 1; i < points.length; i++) { acc += dist(points[i - 1], points[i]); if (acc >= step) { samples.push(points[i]); acc = 0; } }
   samples.push(points[points.length - 1]);
   const out = new Map();
-  for (let k = 0; k < samples.length; k += 2) {
-    const batch = samples.slice(k, k + 2);
-    const r = await Promise.allSettled(batch.map(c => chargersNear(c, radius, o.minKW || 50)));
-    await sleep(250);
+  {
+    const r = await Promise.allSettled(samples.map(c => chargersNear(c, radius, o.minKW || 50)));   // Takt regelt slot()
     r.forEach(x => { if (x.status === 'fulfilled') x.value.forEach(c => { c.sampled = true; out.set(c.id, c); }); else searchLog.push(x.reason?.message || String(x.reason)); });
   }
   searchStats.near += out.size;
@@ -226,7 +249,7 @@ export async function availability(id, maxAgeMs = 90000) {
 // ---------- Wetter (Open-Meteo, ohne Schlüssel) ----------
 export async function temperatureAt(p) {
   try {
-    const j = await getJSON(`https://api.open-meteo.com/v1/forecast?latitude=${p.lat.toFixed(3)}&longitude=${p.lon.toFixed(3)}&current=temperature_2m,precipitation,wind_speed_10m`, {}, 'Open-Meteo');
+    const j = await cachedJSON(`https://api.open-meteo.com/v1/forecast?latitude=${p.lat.toFixed(3)}&longitude=${p.lon.toFixed(3)}&current=temperature_2m,precipitation,wind_speed_10m`, {}, 'Open-Meteo');
     return { t: j.current.temperature_2m, rain: j.current.precipitation, wind: j.current.wind_speed_10m };
   } catch { return null; }
 }
@@ -317,7 +340,7 @@ export async function chargersOCM(points, o = {}) {
   const p = new URLSearchParams({ output: 'json', key: S.ocmKey, polyline: encodePolyline(thin(points, 180)), distance: String(Math.max(2, o.maxDetourKm || 5)), distanceunit: 'KM', maxresults: '500', verbose: 'false', compact: 'false' });
   if (o.minKW) p.set('minpowerkw', String(o.minKW));
   searchStats.calls++;
-  const j = await getJSON('https://api.openchargemap.io/v3/poi/?' + p, {}, 'Open Charge Map');
+  const j = await cachedJSON('https://api.openchargemap.io/v3/poi/?' + p, {}, 'Open Charge Map');
   const r = (Array.isArray(j) ? j : []).map(normOCM).filter(c => c && c.lat != null && (!o.minKW || c.maxKW >= o.minKW || c.maxKW === 0));
   searchStats.ocm = (searchStats.ocm || 0) + r.length;
   return r;
@@ -326,7 +349,7 @@ export async function chargersNearOCM(c, radiusM = 25000, minKW = 50) {
   if (!hasOCM()) return [];
   const p = new URLSearchParams({ output: 'json', key: S.ocmKey, latitude: c.lat, longitude: c.lon, distance: String(radiusM / 1000), distanceunit: 'KM', maxresults: '200', verbose: 'false', compact: 'false' });
   if (minKW) p.set('minpowerkw', String(minKW));
-  const j = await getJSON('https://api.openchargemap.io/v3/poi/?' + p, {}, 'Open Charge Map');
+  const j = await cachedJSON('https://api.openchargemap.io/v3/poi/?' + p, {}, 'Open Charge Map');
   return (Array.isArray(j) ? j : []).map(normOCM).filter(Boolean);
 }
 // Doppelte Stationen aus zwei Quellen zusammenführen: TomTom gewinnt (hat Belegung)

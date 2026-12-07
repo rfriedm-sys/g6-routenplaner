@@ -135,3 +135,5 @@ export async function applyAmpTariffs(force = false) {
   S.ampAt = Date.now(); S.ampPrices = pr; save();
   return { pr, changed };
 }
+/** Länderdaten im Hintergrund vorladen (beim Start der Planung) */
+export function ampPrefetch(pts) { ampCountries(pts.filter(Boolean)).forEach(cc => load(cc).catch?.(() => {})); }

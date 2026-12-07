@@ -99,15 +99,17 @@ export async function loadChargers(rt, cum, minKW) {
     const good = list.filter(c => c.maxKW >= 50 || c.maxKW === 0).map(c => c.offM).sort((x, y) => x - y);
     const marks = [0, ...good, endM], gaps = [];
     for (let k = 1; k < marks.length; k++) if (marks[k] - marks[k - 1] > 40000) gaps.push([marks[k - 1], marks[k]]);
-    for (const [g0, g1] of gaps.slice(0, 8)) {
+    // alle Lücken gleichzeitig (der Takt der TomTom-Abfragen wird zentral geregelt)
+    const extras = await Promise.all(gaps.slice(0, 8).map(async ([g0, g1]) => {
       const i0 = cum.d.findIndex(d => d >= g0), i1 = Math.max(i0 + 1, cum.d.findIndex(d => d >= g1));
       try {
         const extra = await chargersBySampling(rt.points.slice(i0, (i1 < 0 ? rt.points.length : i1) + 1), { minKW, maxDetourKm: Math.max(S.plan.maxDetourKm, 3) });
         extra.forEach(place);
         await attachOfficial(extra).catch(() => {}); await attachAmp(extra).catch(() => {});
-        list = mergeSources(list, extra);
-      } catch (e) { errs.push(e.message); }
-    }
+        return extra;
+      } catch (e) { errs.push(e.message); return []; }
+    }));
+    extras.forEach(extra => { list = mergeSources(list, extra); });
   }
   loadChargers.errors = [...new Set([...errs, ...searchLog.splice(0)])];
   const maxOff = Math.max(S.plan.maxDetourKm, 3) * 1000 * 1.2;
@@ -231,7 +233,11 @@ export function planStops(rt, cum, chargers, ctx) {
 export async function planFull(rt, waypoints, opt) {
   const factor = S.useFactor ? personalFactor() : 1;
   const cum = cumulative(rt, opt.tempC, factor);
-  const chargers = opt.chargers || await loadChargers(rt, cum, Math.min(S.plan.minKW, 50));
+  // Reicht der Akku sicher bis ans Ziel (Stadt, kurze Strecken), entfällt die Ladersuche – das spart die meiste Zeit
+  const needKWh = cum.e[cum.e.length - 1] || 0, cap = S.vehicle.capacity;
+  const arrSocEst = opt.startSoc - needKWh / cap * 100;
+  const noCharge = !opt.chargers && !(opt.fixed?.length) && arrSocEst >= Math.max(S.plan.destSoc || 0, S.plan.reserve || 0) + 8;
+  const chargers = opt.chargers || (noCharge ? [] : await loadChargers(rt, cum, Math.min(S.plan.minKW, 50)));
   // Belegung der besten Kandidaten vorab laden (begrenzt)
   const tStart = opt.departTime || Date.now(), totM = cum.d[cum.d.length - 1] || 1;
   opt = { ...opt, etaAt: c => tStart + (c.offM / totM) * rt.sec * 1000 };
@@ -240,8 +246,9 @@ export async function planFull(rt, waypoints, opt) {
   prelim.stops.forEach(s => { toCheck.add(s.c); s.alts.slice(0, 3).forEach(a => toCheck.add(a)); });
   await Promise.allSettled([...toCheck].filter(c => hasLive(c) && !(c.ampUid && c.avail?.known)).map(async c => { c.avail = await liveAvail(c); }));
   const plan = planStops(rt, cum, chargers, opt);
-  plan.searchErrors = opt.chargers ? [] : (loadChargers.errors || []);
-  if (!chargers.length) plan.warnings.unshift('Keine Ladestationen entlang der Strecke gefunden' + (plan.searchErrors.length ? ' – TomTom meldet: ' + plan.searchErrors.slice(0, 2).join(' / ') : '.'));
+  plan.searchErrors = opt.chargers || noCharge ? [] : (loadChargers.errors || []);
+  plan.noCharge = noCharge;
+  if (!chargers.length && !noCharge) plan.warnings.unshift('Keine Ladestationen entlang der Strecke gefunden' + (plan.searchErrors.length ? ' – TomTom meldet: ' + plan.searchErrors.slice(0, 2).join(' / ') : '.'));
   plan.chargers = chargers; plan.cum = cum; plan.factor = factor; plan.rt = rt;
   plan.chargeMin = plan.stops.reduce((a, s) => a + s.min, 0);
   plan.cost = plan.stops.reduce((a, s) => a + s.cost, 0);
