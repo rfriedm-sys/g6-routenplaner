@@ -4,6 +4,7 @@ import { planFull, socProfile, chargeMinutes, stopCost } from './planner.js';
 import { obd } from './obd.js';
 import { Nav } from './nav.js';
 import { Stats } from './stats.js';
+import { applyUiTheme, setThemePos, isDay, onTheme } from './theme.js';
 import { officialStatus } from './official.js';
 import { makeLink, checkImport } from './transfer.js';
 import { hasLive, liveAvail } from './ampwhere.js';
@@ -12,8 +13,9 @@ import { serverHealth, serverFetch, whoAmI, serverUrl } from './server.js';
 import { VOICES, speakNatural, voiceState } from './voice.js';
 import { applyLang } from './i18n.js';
 
-export const VERSION = '0.12.6';
+export const VERSION = '0.13';
 const NEWS = [
+  ['0.13', ['Neues Design „reduziert“: Schrift Inter, ruhige Flächen ohne Rahmen, blaue Akzentfarbe', 'Tag- und Nachtansicht für die ganze App und die Karten: automatisch nach Sonnenstand, unter Einstellungen → Dienste & App auch fest auf Tag oder Nacht', 'Einstellungen als Übersicht mit sechs Kacheln (Fahrzeug, Laden, Navigation, Adressbuch, Konto, Dienste) – jede Kachel zeigt den aktuellen Stand, Probleme stehen oben']],
   ['0.12.6', ['Spart TomTom-Kontingent: Adresssuche über OpenStreetMap (Photon); findet sie nichts, kannst du gezielt „mit TomTom suchen“ antippen', 'Ladersuche außerhalb der Ampwhere-Länder zuerst über Open Charge Map, TomTom nur noch für Lücken über 40 km (eine Abfrage je Lücke)']],
   ['0.12.5', ['Adresssuche funktioniert auch, wenn das TomTom-Suchkontingent aufgebraucht ist (dann über OpenStreetMap/Photon)']],
   ['0.12.4', ['Schneller bei langen Strecken: Hauptroute wird sofort berechnet und angezeigt, Alternativrouten kommen im Hintergrund dazu (Cârcea–London: Ergebnis nach ca. 4 s statt 13 s)']],
@@ -67,16 +69,52 @@ const LAST = 'g6rp.obdLast';
 export function lastCar() { try { return JSON.parse(localStorage.getItem(LAST) || 'null'); } catch { return null; } }
 
 // ---------------- Tabs ----------------
-export function showView(v) {
+export function showView(v, sec) {
   $$('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.view === v));
   $$('.view').forEach(x => x.classList.toggle('on', x.id === 'view-' + v));
   if (v === 'plan') setTimeout(() => map.invalidateSize(), 50);
   if (v === 'nav') nav.show();
   if (v === 'stats') stats.render();
-  if (v === 'settings') renderSettings();
+  if (v === 'settings') { renderSettings(); openSettings(sec || null); }
 }
 $$('.tabs button').forEach(b => b.onclick = () => showView(b.dataset.view));
-document.addEventListener('click', e => { const g = e.target.closest('[data-goto]'); if (g) { e.preventDefault(); showView(g.dataset.goto); } });
+
+// ---------------- Einstellungen: Kachel-Übersicht ----------------
+const SEC_TITLE = { vehicle: ['Fahrzeug & OBD', 'Vehicle & OBD'], charge: ['Laden & Tarife', 'Charging & tariffs'], nav: ['Navigation & Ansagen', 'Navigation & voice'], account: ['Konto & Geräte', 'Account & devices'], app: ['Dienste & App', 'Services & app'] };
+const tl = (de, en) => (S.uiLang === 'en' ? en : de);
+export function openSettings(sec) {
+  if (sec === 'book') { openBook(); sec = null; }
+  const v = $('#view-settings');
+  if (sec) { v.dataset.sec = sec; $('#setTitle').textContent = tl(...SEC_TITLE[sec]); }
+  else { delete v.dataset.sec; renderSetHome(); }
+  window.scrollTo(0, 0);
+}
+function renderSetHome() {
+  const on = Object.values(S.providers).filter(p => p.on).length;
+  const sum = {
+    vehicle: `${S.vehicle.name} · ${S.vehicle.capacity} kWh · OBD ${obd.connected ? tl('verbunden', 'connected') : tl('nicht verbunden', 'not connected')}`,
+    charge: `${on} ${tl('Anbieter aktiv', 'providers active')} · ${tl('ab', 'from')} ${S.plan.minKW} kW · ${tl('Preise', 'prices')} ${S.ampAuto ? tl('automatisch', 'automatic') : tl('von Hand', 'manual')}`,
+    nav: `${tl('Ansagen', 'Voice')} ${S.navLang === 'de' ? tl('Deutsch', 'German') : tl('Englisch', 'English')} · ${S.voice?.mode === 'cloud' ? (S.voice.speaker || 'thalia').replace(/^./, c => c.toUpperCase()) : tl('Browser-Stimme', 'browser voice')} · ${tl('Tag/Nacht', 'Day/night')} ${({ auto: tl('automatisch', 'automatic'), day: tl('immer Tag', 'always day'), night: tl('immer Nacht', 'always night') })[S.theme || 'auto']}`,
+    book: `${S.favorites.length} ${tl('Einträge', 'entries')}${S.favorites.length ? ': ' + S.favorites.slice(0, 4).map(f => f.name).join(', ') : ''}`,
+    account: S.access?.code ? `${S.access.name || tl('Zugang', 'Access')}${S.access.admin ? ' (Admin)' : ''} · ${tl('Abgleich', 'Sync')} ${S.sync?.on ? tl('an', 'on') : tl('aus', 'off')}` : tl('Kein Zugangscode eingetragen', 'No access code yet'),
+    app: `TomTom ${!TT.hasKey() ? tl('fehlt', 'missing') : TT.searchBlocked() ? tl('Suche aufgebraucht', 'search used up') : 'ok'} · Open Charge Map ${TT.hasOCM() ? 'ok' : tl('fehlt', 'missing')} · v${VERSION}`,
+  };
+  const warn = { account: !S.access?.code, app: !TT.hasKey() || TT.searchBlocked() };
+  for (const [k, txt] of Object.entries(sum)) { const el = $('#sum-' + k); if (el) { el.textContent = txt; el.classList.toggle('warn', !!warn[k]); } }
+  $$('#setHome .setTile b').forEach(b => { const k = b.parentElement.dataset.open; if (SEC_TITLE[k]) b.textContent = tl(...SEC_TITLE[k]); else if (k === 'book') b.textContent = tl('Adressbuch', 'Address book'); });
+  const alert = !TT.hasKey() ? tl('Kein TomTom-Schlüssel: Planung ohne Verkehr und ohne Belegung.', 'No TomTom key: planning without traffic or availability.')
+    : TT.searchBlocked() ? tl('TomTom-Suchkontingent aufgebraucht – Adresssuche läuft über OpenStreetMap.', 'TomTom search quota used up – address search uses OpenStreetMap.') : '';
+  $('#setAlert').classList.toggle('hidden', !alert); $('#setAlertText').textContent = alert;
+}
+$$('#setHome [data-open]').forEach(b => b.onclick = () => openSettings(b.dataset.open));
+$('#btnSetBack').onclick = () => openSettings(null);
+document.addEventListener('click', e => { const g = e.target.closest('[data-goto]'); if (g) { e.preventDefault(); showView(g.dataset.goto, g.dataset.sec); } });
+
+// ---------------- Tag/Nacht ----------------
+setThemePos(lastCar()?.pos); applyUiTheme();
+let themeDay = isDay();
+onTheme(day => { if (day === themeDay) return; themeDay = day; refreshTiles(); nav.applyTheme?.(); });
+setInterval(() => { setThemePos(nav.gps || app.gps || lastCar()?.pos); applyUiTheme(); }, 5 * 60000);
 
 // ---------------- Karte ----------------
 const dark = () => document.documentElement.dataset.theme !== 'light';
@@ -289,7 +327,7 @@ function drawMarkers() {
   layers.clearLayers();
   const pts = [];
   const s = app.start || app.gps;
-  if (s) { L.marker([s.lat, s.lon], { icon: pinIcon('A', '#3e8a82') }).addTo(layers); pts.push([s.lat, s.lon]); }
+  if (s) { L.marker([s.lat, s.lon], { icon: pinIcon('A', '#3e6ae1') }).addTo(layers); pts.push([s.lat, s.lon]); }
   app.vias.filter(Boolean).forEach((v, i) => { L.marker([v.lat, v.lon], { icon: pinIcon(i + 1, '#7a6a3a') }).addTo(layers); pts.push([v.lat, v.lon]); });
   if (app.dest) { L.marker([app.dest.lat, app.dest.lon], { icon: pinIcon('🏁', '#222') }).addTo(layers); pts.push([app.dest.lat, app.dest.lon]); }
   if (!app.routes.length && pts.length) pts.length > 1 ? map.fitBounds(pts, { padding: [40, 40] }) : map.setView(pts[0], 11);
@@ -489,7 +527,7 @@ function renderChart() {
   for (let k = 0; k <= maxKm; k += maxKm > 600 ? 200 : 100) grid += `<text x="${x(k)}" y="${H - 6}" text-anchor="middle" font-size="12" fill="currentColor" opacity=".6">${k} km</text>`;
   const res = `<line x1="${pl}" x2="${W - pr}" y1="${y(S.plan.reserve)}" y2="${y(S.plan.reserve)}" stroke="#e8463a" stroke-dasharray="6 5"/>`;
   const marks = prof.filter(q => q.stop).map(q => `<circle cx="${x(q.km)}" cy="${y(q.soc)}" r="11" fill="#4c8dff"/><text x="${x(q.km)}" y="${y(q.soc) + 4}" text-anchor="middle" font-size="12" font-weight="700" fill="#fff">${q.stop}</text>`).join('');
-  $('#chart').innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${grid}${res}<path d="${path}" fill="none" stroke="#5fc4b8" stroke-width="3"/>${marks}</svg>`;
+  $('#chart').innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${grid}${res}<path d="${path}" fill="none" stroke="#3e6ae1" stroke-width="3"/>${marks}</svg>`;
 }
 
 export function slotsHTML(a) {
@@ -573,7 +611,7 @@ function gmapsRoute(p) {
 
 // ---------------- OBD-Anzeige ----------------
 function obdChip(level, text) { const c = $('#obdChip'); c.className = 'chip ' + (level || ''); $('#obdText').textContent = text; }
-$('#obdChip').onclick = () => obd.connected ? showView('settings') : obd.connect(true);
+$('#obdChip').onclick = () => obd.connected ? showView('settings', 'vehicle') : obd.connect(true);
 obd.addEventListener('status', e => obdChip(e.detail.level === 'ok' ? 'ok' : e.detail.level === 'bad' ? 'bad' : 'warn', e.detail.msg.length > 28 ? e.detail.msg.slice(0, 28) + '…' : e.detail.msg));
 obd.addEventListener('data', e => {
   const d = e.detail;
@@ -761,7 +799,7 @@ function renderSettings() {
 }
 function renderStationPrices() {
   const list = Object.entries(S.stationPrices || {});
-  $('#stationPriceList').innerHTML = list.map(([k, v]) => `<div class="item"><span class="cdot" style="background:#5fc4b8"></span><div><b>${esc(v.name || k)}</b><div class="small muted">${fmtNum(v.price, 2)} ${v.cur}/kWh${v.ac ? ' · AC ' + fmtNum(v.ac, 2) : ''}${v.night?.price ? ` · Nacht ${fmtNum(v.night.price, 2)} (${v.night.from}–${v.night.to})` : ''}${v.note ? ' · ' + esc(v.note) : ''} · Stand ${new Date(v.updated || Date.now()).toLocaleDateString('de-DE')}</div></div><button class="btn" data-delsp="${k}">✕</button></div>`).join('') || '<div class="small muted">Noch keine eigenen Stationspreise.</div>';
+  $('#stationPriceList').innerHTML = list.map(([k, v]) => `<div class="item"><span class="cdot" style="background:#3e6ae1"></span><div><b>${esc(v.name || k)}</b><div class="small muted">${fmtNum(v.price, 2)} ${v.cur}/kWh${v.ac ? ' · AC ' + fmtNum(v.ac, 2) : ''}${v.night?.price ? ` · Nacht ${fmtNum(v.night.price, 2)} (${v.night.from}–${v.night.to})` : ''}${v.note ? ' · ' + esc(v.note) : ''} · Stand ${new Date(v.updated || Date.now()).toLocaleDateString('de-DE')}</div></div><button class="btn" data-delsp="${k}">✕</button></div>`).join('') || '<div class="small muted">Noch keine eigenen Stationspreise.</div>';
   $('#stationPriceList').querySelectorAll('[data-delsp]').forEach(b => b.onclick = () => { delete S.stationPrices[b.dataset.delsp]; save(); renderStationPrices(); });
 }
 // Preis-Editor für eine Station (im Fahrplan)
@@ -876,6 +914,8 @@ renderProvChips(); fillLists(); keyHint(); updateCarInfo(); refreshFx();
 function setUiLang(l) { S.uiLang = l; save(); applyLang(document.body); $('#btnLang').textContent = l === 'en' ? 'DE' : 'EN'; $('#inUiLang').value = l; }
 $('#btnLang').onclick = () => setUiLang(S.uiLang === 'en' ? 'de' : 'en');
 $('#inUiLang').onchange = e => setUiLang(e.target.value);
+$('#inTheme').value = S.theme || 'auto';
+$('#inTheme').onchange = e => { S.theme = e.target.value; save(); applyUiTheme(); };
 setUiLang(S.uiLang || 'de');
 // Navigation fortsetzen, wenn die Seite während einer Fahrt neu geladen wurde (Auto aus/an, Browser neu)
 setTimeout(async () => {

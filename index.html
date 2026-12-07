@@ -30,7 +30,7 @@
 <main id="view-plan" class="view on">
   <section class="card">
     <h2>Fahrt</h2>
-    <div id="keyHint" class="hint warn hidden">Ohne TomTom-Schlüssel plane ich mit OpenStreetMap (ohne Verkehr und ohne Belegung). Schlüssel unter <a href="#" data-goto="settings">Einstellungen</a> eintragen.</div>
+    <div id="keyHint" class="hint warn hidden">Ohne TomTom-Schlüssel plane ich mit OpenStreetMap (ohne Verkehr und ohne Belegung). Schlüssel unter <a href="#" data-goto="settings" data-sec="app">Einstellungen</a> eintragen.</div>
     <label>Start</label>
     <div class="row">
       <div class="ac grow"><input id="inStart" placeholder="Standort des Autos" autocomplete="off"><div class="acList"></div></div>
@@ -193,17 +193,30 @@
 
 <!-- ================= EINSTELLUNGEN ================= -->
 <main id="view-settings" class="view">
-  <section class="card">
+  <div class="setAlert hidden" id="setAlert"><i></i><span class="grow" id="setAlertText"></span></div>
+  <div class="setHome" id="setHome">
+    <button class="setTile" data-open="vehicle"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 16l1.5-5A2 2 0 0 1 8.4 9.5h7.2a2 2 0 0 1 1.9 1.5L19 16"/><rect x="3" y="16" width="18" height="4" rx="1.5"/></svg><b>Fahrzeug &amp; OBD</b><span id="sum-vehicle"></span></button>
+    <button class="setTile" data-open="charge"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg><b>Laden &amp; Tarife</b><span id="sum-charge"></span></button>
+    <button class="setTile" data-open="nav"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l7 19-7-4-7 4z"/></svg><b>Navigation &amp; Ansagen</b><span id="sum-nav"></span></button>
+    <button class="setTile" data-open="book"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h12a2 2 0 0 1 2 2v14H7a2 2 0 0 1-2-2z"/><circle cx="12" cy="10" r="2.5"/><path d="M8.5 16c.8-1.8 2-2.5 3.5-2.5s2.7.7 3.5 2.5"/></svg><b>Adressbuch</b><span id="sum-book"></span></button>
+    <button class="setTile" data-open="account"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c1.2-3.5 3.8-5 7-5s5.8 1.5 7 5"/></svg><b>Konto &amp; Geräte</b><span id="sum-account"></span></button>
+    <button class="setTile" data-open="app"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg><b>Dienste &amp; App</b><span id="sum-app"></span></button>
+  </div>
+  <div class="setHead"><button class="btn" id="btnSetBack" aria-label="Zurück zur Übersicht">‹ Einstellungen</button><h2 id="setTitle"></h2></div>
+
+  <section class="card" data-sec="app">
+    <h2>Darstellung und Sprache</h2>
+    <label>Tag- und Nachtansicht <select id="inTheme"><option value="auto">Automatisch nach Sonnenstand</option><option value="day">Immer Tag (hell)</option><option value="night">Immer Nacht (dunkel)</option></select></label>
     <label>Sprache der App <select id="inUiLang"><option value="de">Deutsch</option><option value="en">English</option></select></label>
   </section>
-  <section class="card">
+  <section class="card" data-sec="vehicle">
     <h2>OBD-Adapter (iCar Pro 2S)</h2>
     <p class="small muted">Der Browser des G6 liest den Adapter direkt per Bluetooth: Ladestand, Akkutemperatur, Spannung, Strom, Tempo, Kilometerstand und Ladestatus.</p>
     <div class="row"><button id="btnObdConnect" class="btn primary">Verbinden</button><button id="btnObdDisconnect" class="btn">Trennen</button><label class="check"><input id="inObdAuto" type="checkbox"> beim Öffnen automatisch verbinden</label></div>
     <div id="obdLive" class="obdLive mt"></div>
   </section>
-  <section class="card">
-    <h2>Warnungen unterwegs</h2>
+  <section class="card" data-sec="nav">
+    <h2>Navigation und Ansagen</h2>
     <label class="check"><input id="inWarnSpeed" type="checkbox"> Ansage bei Überschreiten des Tempolimits (Limits von TomTom)</label>
     <div class="row mt"><label class="small" style="margin:0">Toleranz km/h</label><input id="inSpeedTol" type="number" min="0" max="20" style="max-width:120px"></div>
     <label class="check"><input id="inAutoFaster" type="checkbox"> Schnellere Route unterwegs nach 15 s automatisch übernehmen (sonst nur anbieten)</label>
@@ -217,27 +230,27 @@
     <div class="row mt"><label class="small" style="margin:0">nur in diesen Ländern (Ländercodes)</label><input id="inRadarCountries" style="max-width:220px"></div>
     <p class="small muted mt">Blitzer-Warner sind in vielen Ländern verboten, u. a. in Deutschland (75 € und 1 Punkt), Ungarn, Serbien, Slowakei, Tschechien und Griechenland (ab 2.000 € und Fahrverbot). Erlaubt laut ADAC/Verkehrsportalen derzeit u. a. in Rumänien und Bulgarien – Stand selbst prüfen. Die App erkennt das Land am Standort und warnt nur in den eingetragenen Ländern.</p>
   </section>
-  <section class="card">
+  <section class="card" data-sec="app">
     <h2>TomTom: Karte, Verkehr, Ladesäulen</h2>
     <p class="small muted">Kostenloser Schlüssel von developer.tomtom.com. Er bleibt nur in diesem Browser gespeichert und landet nie auf GitHub.</p>
     <label>TomTom API Key</label>
     <div class="row"><input id="inKey" type="password" class="grow" autocomplete="off"><button id="btnKeySave" class="btn primary">Speichern und testen</button><button id="btnKeyDel" class="btn">Entfernen</button></div>
     <div id="keyStatus" class="small mt"></div>
   </section>
-  <section class="card">
+  <section class="card" data-sec="app">
     <h2>Open Charge Map: zusätzliche Ladestationen</h2>
     <p class="small muted">Freie Datenbank mit Stationen, die TomTom teils nicht kennt (z. B. iHunt AFI Cotroceni). Kostenloser Schlüssel von openchargemap.org. Bleibt nur in diesem Browser.</p>
     <label>Open Charge Map API Key</label>
     <div class="row"><input id="inOcm" type="password" class="grow" autocomplete="off"><button id="btnOcmSave" class="btn primary">Speichern und testen</button><button id="btnOcmDel" class="btn">Entfernen</button></div>
     <div id="ocmStatus" class="small mt"></div>
   </section>
-  <section class="card">
+  <section class="card" data-sec="charge">
     <h2>Offizielle Preise (EU-Pflichtdaten)</h2>
     <p class="small muted">Seit der EU-Verordnung AFIR müssen Betreiber Preise und Stationsdaten an eine staatliche Stelle melden. Wo ein Land diese Daten offen bereitstellt, lädt die App sie automatisch – jeden Tag frisch, ohne Schlüssel. Bisher: <b>Griechenland</b>. Rumänien, Bulgarien, Ungarn usw. folgen, sobald dort offene Daten erscheinen.</p>
     <div id="officialStatus" class="small"></div>
     <div class="row mt"><a class="btn" href="https://github.com/rfriedm-sys/g6-routenplaner/actions/workflows/prices.yml" target="_blank" rel="noopener">Jetzt aktualisieren (GitHub → „Run workflow“)</a></div>
   </section>
-  <section class="card">
+  <section class="card" data-sec="charge">
     <h2>Ladeanbieter und Tarife</h2>
     <p class="small muted">Preis je kWh in der Währung des Anbieters (z. B. 1,89 RON oder 0,59 €). Damit rechnet der Planer die Kosten jedes Stopps. ★ = bevorzugt, Haken = wird genutzt. Blockiergebühr je Minute ab der angegebenen Minute (0 = keine). Guthaben: Betrag auf deinem Konto beim Anbieter – solche Anbieter werden bevorzugt. AC-Preis: gilt an AC-Säulen (leer = normaler Preis). Nachtpreis: gilt im angegebenen Zeitfenster (z. B. 22:00–07:00).</p>
     <div class="row"><label class="check" style="margin:0"><input id="inAmpAuto" type="checkbox"> Preise täglich automatisch aus Ampwhere übernehmen</label><button id="btnAmpNow" class="btn">Jetzt aktualisieren</button></div>
@@ -257,7 +270,7 @@
       <div><label>Währung zuhause</label><select id="selHomeCur"><option>EUR</option><option>RON</option></select></div>
     </div>
   </section>
-  <section class="card">
+  <section class="card" data-sec="vehicle">
     <h2 id="vehTitle">Fahrzeug</h2>
     <p class="small muted">Startwerte für den XPENG G6 AWD Performance (2025). Der persönliche Faktor aus deinen Fahrten gleicht den Rest aus.</p>
     <div class="grid3" id="vehForm"></div>
@@ -265,7 +278,7 @@
     <input id="inCurve">
     <div class="row mt"><label class="check"><input id="inUseFactor" type="checkbox"> Persönlichen Faktor aus „Mein Verbrauch“ verwenden</label><button id="btnVehReset" class="btn">Auf Startwerte zurücksetzen</button></div>
   </section>
-  <section class="card">
+  <section class="card" data-sec="account">
     <h2>Zugang</h2>
     <p class="small muted">Live-Preise und Belegung von Ampwhere, die natürliche Stimme und der Abgleich zwischen deinen Geräten laufen über einen privaten Server und brauchen einen persönlichen Zugangscode. Er kommt mit deinem Einladungslink.</p>
     <div id="accessStatus"></div>
@@ -278,7 +291,7 @@
       <div style="overflow-x:auto" class="mt"><table class="tbl" id="codeTbl"></table></div>
     </div>
   </section>
-  <section class="card">
+  <section class="card" data-sec="account">
     <h2>Eigener Server und Abgleich</h2>
     <p class="small muted">Dein privater Server (Cloudflare) liefert Live-Belegung und Preise von Ampwhere (Rumänien, Bulgarien, Griechenland, Ungarn, Moldau, Serbien) und gleicht deine Einstellungen zwischen Mac, iPhone und Auto ab – verschlüsselt, der Server kann sie nicht lesen.</p>
     <div id="serverStatus" class="small"></div>
@@ -287,7 +300,7 @@
     <div class="row mt"><button id="btnSyncNow" class="btn">Jetzt abgleichen</button></div>
     <p class="small muted">Weitere Geräte verbinden: hier einschalten, dann unten „Link erstellen“ und den Link auf dem anderen Gerät öffnen – danach gleichen sich beide von selbst ab.</p>
   </section>
-  <section class="card">
+  <section class="card" data-sec="account">
     <h2>Auf anderes Gerät übertragen</h2>
     <p class="small muted">Erzeugt einen Link mit deinen Einstellungen: Schlüssel, Anbieter, Tarife, Guthaben, Stationspreise, Adressbuch, Fahrzeug. Schick ihn dir selbst (z. B. per Mail) und öffne ihn im Browser des Autos – dort einmal bestätigen, fertig. Fahrten und Ladevorgänge werden nicht übertragen.</p>
     <label class="check"><input id="inXferKeys" type="checkbox" checked> Schlüssel (TomTom, Open Charge Map) mitschicken</label>
@@ -295,13 +308,13 @@
     <textarea id="xferOut" class="hidden mt" rows="3" readonly style="width:100%;font-size:12px"></textarea>
     <div class="small muted mt hidden" id="xferHint">Der Link enthält deine Schlüssel – wie ein Passwort behandeln und die Mail danach löschen.</div>
   </section>
-  <section class="card">
+  <section class="card" data-sec="app">
     <h2>Dienste und Daten</h2>
     <div class="row"><button id="btnCheck" class="btn">Alle Dienste prüfen</button><button id="btnDiag" class="btn">Ladesuche testen</button><button id="btnExport" class="btn">Daten sichern</button><label class="btn">Daten laden<input id="inImport" type="file" accept=".json" hidden></label></div>
     <div id="checkOut" class="small mt"></div>
     <table class="tbl mt" id="countTbl"></table>
   </section>
-  <section class="card">
+  <section class="card" data-sec="app">
     <h2>Was ist neu</h2>
     <div id="news" class="small"></div>
   </section>

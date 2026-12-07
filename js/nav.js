@@ -8,17 +8,11 @@ import { slotsHTML, lastCar, addVia, showView, plan as planAgain } from './app.j
 import { maneuverSVG, signpost, lanesHTML, roadShield } from './maneuver.js';
 import { speakNatural, prefetch } from './voice.js';
 import { LeafletNavMap, GLNavMap, loadMapLibre } from './navmap.js';
+import { isDay, setThemePos, onTheme } from './theme.js';
 const L = (de, en) => (S.navLang === 'de' ? de : en);   // Sprache der Ansagen
 export function clearResume() { try { localStorage.removeItem('g6rp.resume'); } catch {} }
 export function readResume() { try { const r = JSON.parse(localStorage.getItem('g6rp.resume') || 'null'); return r && Date.now() - r.t < 20 * 60000 ? r : null; } catch { return null; } }
-// Sonne über dem Horizont? (grobe Formel, genügt für Tag-/Nachtfarben der Karte)
-export function sunUp(lat, lon, d = new Date()) {
-  const rad = Math.PI / 180, day = (d - Date.UTC(d.getUTCFullYear(), 0, 0)) / 864e5;
-  const decl = -23.44 * Math.cos(rad * 360 / 365 * (day + 10));
-  const ha = ((d.getUTCHours() + d.getUTCMinutes() / 60 + lon / 15) - 12) * 15;
-  const alt = Math.asin(Math.sin(lat * rad) * Math.sin(decl * rad) + Math.cos(lat * rad) * Math.cos(decl * rad) * Math.cos(ha * rad)) / rad;
-  return alt > -3;
-}
+export { sunUp } from './theme.js';
 
 export class Nav {
   constructor(app) {
@@ -199,8 +193,8 @@ export class Nav {
   }
   applyTheme() {
     if (!this.map?.setTheme) return;
-    const p = this.gps || this.app.gps || { lat: 45, lon: 25 };
-    this.map.setTheme(sunUp(p.lat, p.lon));
+    setThemePos(this.gps || this.app.gps);
+    this.map.setTheme(isDay());
   }
   // Fortsetzen nach Neuladen/Neustart (z. B. Auto aus und wieder an)
   saveResume() {
@@ -551,7 +545,7 @@ export class Nav {
       const sec = this.route.lanes.find(l => this.cumd[l.from] <= n.i.off + 30 && this.cumd[l.to] >= n.i.off - 400);
       if (sec) lanes = sec.lanes;
     }
-    const light = svg => svg.replace(/#ffffff55/g, '#16181b33').replace(/#ffffff80|#ffffff70/g, '#16181b80').replace(/#fff(?![0-9a-f])/gi, '#16181b');
+    const light = svg => document.documentElement.dataset.theme !== 'light' ? svg : svg.replace(/#ffffff55/g, '#16181b33').replace(/#ffffff80|#ffffff70/g, '#16181b80').replace(/#fff(?![0-9a-f])/gi, '#16181b');
     const shields = (n.i.road || '').split(/[\s/,]+/).filter(Boolean).slice(0, 2).map(roadShield).join('');
     const street = n.i.street || n.i.sign || n.i.msg;
     const rb = n.i.rbExit ? `<div class="rb">${en ? `Exit ${n.i.rbExit}` : `${n.i.rbExit}. Ausfahrt`}${n.i.sign ? ' · ' + esc(n.i.sign) : ''}</div>` : (n.i.sign && n.i.street ? `<div class="rb">${esc(n.i.sign)}</div>` : '');

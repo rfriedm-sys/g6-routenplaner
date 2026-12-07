@@ -45,7 +45,7 @@ function flag() {
   return `<path d="M34 94 L34 14" stroke="#fff" stroke-width="7" stroke-linecap="round"/>
     <path d="M34 16 L74 16 L74 46 L34 46 Z" fill="#fff"/><path d="M34 16h10v10h-10zM54 16h10v10h-10zM44 26h10v10h-10zM64 26h10v10h-10zM34 36h10v10h-10zM54 36h10v10h-10z" fill="#111"/>`;
 }
-function bolt() { return `<path d="M56 8 L28 56 L48 56 L42 92 L72 40 L52 40 Z" fill="#5fc4b8"/>`; }
+function bolt() { return `<path d="M56 8 L28 56 L48 56 L42 92 L72 40 L52 40 Z" fill="#3e6ae1"/>`; }
 
 export function maneuverSVG(i, size = 92) {
   const m = i.man || 'STRAIGHT';
