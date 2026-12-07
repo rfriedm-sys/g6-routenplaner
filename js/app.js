@@ -13,7 +13,7 @@ import { serverHealth, serverFetch, whoAmI, serverUrl } from './server.js';
 import { VOICES, speakNatural, voiceState } from './voice.js';
 import { applyLang } from './i18n.js';
 
-export const VERSION = '0.14';
+export const VERSION = '0.14.1';
 const NEWS = [
   ['0.14', ['Parken am Ziel: öffentliche Parkplätze, Parkhäuser und Tiefgaragen aus OpenStreetMap – sortiert nach Fußweg, mit Gebühr, Plätzen, Öffnungszeiten und Höhe', 'Filter: Parkhaus/Tiefgarage, kostenlos, mit Ladesäule (Belegung live aus Ampwhere)', '„Hinfahren“ macht den Parkplatz zum Ziel; unter Planen „P Parken“, in der Navigation der P-Knopf', 'In der Navigation erscheinen 3 km vor dem Ziel automatisch P-Symbole auf der Karte']],
   ['0.13.9', ['Ladeplanung: Wer mit wenig Akku losfährt, bekommt einen starken Lader gleich am Anfang (z. B. 300 kW in der Stadt) statt eines schwachen 50-kW-Laders weiter hinten']],

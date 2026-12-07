@@ -1,15 +1,32 @@
 // Parken am Ziel: öffentliche Parkplätze, Parkhäuser und Tiefgaragen aus OpenStreetMap (Overpass, kostenlos)
 import { S } from './store.js';
-import { dist, cachedJSON } from './tomtom.js';
+import { dist } from './tomtom.js';
 
 const TYPE = { 'multi-storey': 'house', underground: 'under', rooftop: 'house', surface: 'lot', street_side: 'street', lane: 'street' };
 const NAME = { house: ['Parkhaus', 'Car park'], under: ['Tiefgarage', 'Underground'], lot: ['Parkplatz', 'Car park'], street: ['Straßenrand', 'Street'] };
 export const typeName = t => NAME[t]?.[S.uiLang === 'en' ? 1 : 0] || t;
 
+// Öffentliche Overpass-Server (gleiche OpenStreetMap-Daten): der Hauptserver ist abends oft überlastet (502/429)
+const SERVERS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
+const memo = new Map();
+async function overpass(q) {
+  const hit = memo.get(q); if (hit && Date.now() - hit.t < 30 * 60000) return hit.j;
+  let last;
+  for (const u of SERVERS) {
+    const ac = new AbortController(), to = setTimeout(() => ac.abort(), 9000);
+    try {
+      const r = await fetch(u, { method: 'POST', body: 'data=' + encodeURIComponent(q), signal: ac.signal });
+      if (!r.ok) { last = new Error('OpenStreetMap-Server ' + r.status); continue; }
+      const j = await r.json(); memo.set(q, { t: Date.now(), j }); return j;
+    } catch (e) { last = e.name === 'AbortError' ? new Error('OpenStreetMap antwortet nicht') : e; }
+    finally { clearTimeout(to); }
+  }
+  throw new Error((last?.message || 'OpenStreetMap nicht erreichbar') + ' – später erneut versuchen');
+}
 /** Parkplätze um p (Radius in m), sortiert nach Fußweg. Private und Kundenparkplätze werden ausgelassen. */
 export async function parkingNear(p, radius = 1000) {
-  const q = `[out:json][timeout:20];nwr["amenity"="parking"](around:${radius},${p.lat.toFixed(5)},${p.lon.toFixed(5)});out center tags 150;`;
-  const j = await cachedJSON('https://overpass-api.de/api/interpreter', { method: 'POST', body: 'data=' + encodeURIComponent(q) }, 'Overpass (Parken)');
+  const q = `[out:json][timeout:12];nwr["amenity"="parking"](around:${radius},${p.lat.toFixed(5)},${p.lon.toFixed(5)});out center tags 150;`;
+  const j = await overpass(q);
   const out = [];
   for (const e of j.elements || []) {
     const tg = e.tags || {}, lat = e.lat ?? e.center?.lat, lon = e.lon ?? e.center?.lon;
