@@ -152,7 +152,7 @@ export async function refreshFx(force = false) {
     }
   } catch {}
   try {
-    const j = await (await fetch('https://api.frankfurter.app/latest?from=EUR&to=RON')).json();
+    const j = await (await fetch('https://api.frankfurter.dev/v1/latest?base=EUR&symbols=RON')).json();
     if (j.rates?.RON) { state.fx = { RON: Math.round(j.rates.RON * 1e4) / 1e4, t: Date.now(), date: j.date, src: 'EZB' }; save(); }
   } catch {}
   return state.fx;

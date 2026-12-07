@@ -117,15 +117,25 @@ export default {
     if (url.pathname === '/fx' && req.method === 'GET') {
       // Offizieller Tageskurs der Rumänischen Nationalbank (wird werktags gegen 13 Uhr veröffentlicht)
       if (!FX || Date.now() - FX.t > 3600e3) {
+        // 1) BNR-Datei (offiziell zur Weitergabe bereitgestellt), 2) öffentliche JSON-API von cursbnr.ro (BNR-Kurse, ohne Schlüssel)
+        const UA = { 'User-Agent': 'g6-routenplaner/1.0 (private EV route planner; daily EUR/RON rate)' }, tried = [];
         try {
-          const xml = await (await fetch('https://www.bnr.ro/nbrfxrates.xml', { headers: { 'User-Agent': 'g6-routenplaner (private)' } })).text();
+          const r = await fetch('https://www.bnr.ro/nbrfxrates.xml', { headers: UA });
+          const xml = await r.text();
           const date = (xml.match(/<Cube date="(\d{4}-\d{2}-\d{2})"/) || [])[1];
           const eur = parseFloat((xml.match(/<Rate currency="EUR">([\d.]+)<\/Rate>/) || [])[1]);
-          if (!date || !(eur > 1)) throw new Error('Format');
-          FX = { t: Date.now(), date, eur };
-        } catch (e) { if (!FX) return json({ error: 'BNR nicht erreichbar' }, 502); }
+          if (date && eur > 1) FX = { t: Date.now(), date, eur, via: 'bnr.ro' }; else tried.push('bnr.ro ' + r.status);
+        } catch (e) { tried.push('bnr.ro ' + (e.message || e)); }
+        if (!FX || Date.now() - FX.t > 3600e3) {
+          try {
+            const r = await fetch('https://www.cursbnr.ro/api/v1/rates?currency=EUR', { headers: { ...UA, Accept: 'application/json' } });
+            const j = await r.json();
+            if (j?.date && j.rates?.EUR > 1) FX = { t: Date.now(), date: j.date, eur: +j.rates.EUR, via: 'cursbnr.ro' }; else tried.push('cursbnr.ro ' + r.status);
+          } catch (e) { tried.push('cursbnr.ro ' + (e.message || e)); }
+        }
+        if (!FX) return json({ error: 'BNR-Kurs nicht erreichbar', tried }, 502);
       }
-      return json({ source: 'BNR', date: FX.date, EUR_RON: FX.eur }, 200, { 'Cache-Control': 'max-age=600' });
+      return json({ source: 'BNR', via: FX.via, date: FX.date, EUR_RON: FX.eur }, 200, { 'Cache-Control': 'max-age=600' });
     }
     if ((m = url.pathname.match(/^\/amp\/([a-z]{2})$/)) && req.method === 'GET') {
       if (!COUNTRIES.has(m[1])) return json({ error: 'country' }, 400);
