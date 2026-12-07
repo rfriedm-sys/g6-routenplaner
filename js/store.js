@@ -139,13 +139,23 @@ export function money(x, cur = state.currency) {
   return (x ?? 0).toLocaleString('de-DE', { style: 'currency', currency: cur, minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 // Wechselkurs EZB (frankfurter.app), höchstens zweimal am Tag
-export async function refreshFx() {
-  if (Date.now() - (state.fx.t || 0) < 12 * 3600000) return;
+// Wechselkurs EUR → RON: BNR-Tageskurs (4 Nachkommastellen) über den eigenen Server, sonst EZB (frankfurter.app).
+// Alle 3 Stunden prüfen – die BNR veröffentlicht werktags gegen 13 Uhr den Kurs des Tages.
+export async function refreshFx(force = false) {
+  if (!force && Date.now() - (state.fx.t || 0) < 3 * 3600000) return state.fx;
   try {
-    const r = await fetch('https://api.frankfurter.app/latest?from=EUR&to=RON');
-    const j = await r.json();
-    if (j.rates?.RON) { state.fx = { RON: j.rates.RON, t: Date.now(), date: j.date }; save(); }
+    const { serverFetch, hasAccess } = await import('./server.js');
+    if (hasAccess()) {
+      const r = await serverFetch('/fx');
+      const j = r.ok ? await r.json() : null;
+      if (j?.EUR_RON > 1) { state.fx = { RON: Math.round(j.EUR_RON * 1e4) / 1e4, t: Date.now(), date: j.date, src: 'BNR' }; save(); return state.fx; }
+    }
   } catch {}
+  try {
+    const j = await (await fetch('https://api.frankfurter.app/latest?from=EUR&to=RON')).json();
+    if (j.rates?.RON) { state.fx = { RON: Math.round(j.rates.RON * 1e4) / 1e4, t: Date.now(), date: j.date, src: 'EZB' }; save(); }
+  } catch {}
+  return state.fx;
 }
 
 const listeners = new Set();

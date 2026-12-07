@@ -36,6 +36,8 @@ const EN = {
 "Kürzeste": "Shortest",
 "Maut": "Tolls",
 "Mautstraßen meiden": "Avoid toll roads",
+"OBD verbinden (ein Tipp)": "Connect OBD (one tap)",
+"Jetzt holen": "Fetch now",
 "Darstellung und Sprache": "Appearance and language",
 "Tag- und Nachtansicht": "Day and night mode",
 "Automatisch nach Sonnenstand": "Automatic by sun position",

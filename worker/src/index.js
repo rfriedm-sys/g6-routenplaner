@@ -10,6 +10,7 @@
 // Alles außer /health braucht einen gültigen Zugangscode im Header X-Access.
 const ALLOWED = ['https://rfriedm-sys.github.io', 'http://localhost:8765'];
 const COUNTRIES = new Set(['ro', 'bg', 'gr', 'hu', 'md', 'rs']);
+let FX = null;   // BNR-Kurs, je Server-Instanz 1 h zwischengespeichert
 const CODE_CACHE = new Map(), TTS_COUNT = new Map(), FAILS = new Map(), WRITES = new Map(), AMP = new Map();
 let HAS_ADMIN = false;
 const CODE_RE = /^[2-9A-HJKMNP-Z]{4}-[2-9A-HJKMNP-Z]{4}-[2-9A-HJKMNP-Z]{4}$/;
@@ -112,6 +113,19 @@ export default {
         if (out && out.audio && typeof out.audio === 'string') out = Uint8Array.from(atob(out.audio), c => c.charCodeAt(0));
         return new Response(out, { headers: { ...cors, 'Content-Type': 'audio/mpeg', 'Cache-Control': 'public, max-age=604800' } });
       } catch (e) { console.log('tts', e); return json({ error: 'Sprachausgabe gerade nicht verfügbar' }, 502); }
+    }
+    if (url.pathname === '/fx' && req.method === 'GET') {
+      // Offizieller Tageskurs der Rumänischen Nationalbank (wird werktags gegen 13 Uhr veröffentlicht)
+      if (!FX || Date.now() - FX.t > 3600e3) {
+        try {
+          const xml = await (await fetch('https://www.bnr.ro/nbrfxrates.xml', { headers: { 'User-Agent': 'g6-routenplaner (private)' } })).text();
+          const date = (xml.match(/<Cube date="(\d{4}-\d{2}-\d{2})"/) || [])[1];
+          const eur = parseFloat((xml.match(/<Rate currency="EUR">([\d.]+)<\/Rate>/) || [])[1]);
+          if (!date || !(eur > 1)) throw new Error('Format');
+          FX = { t: Date.now(), date, eur };
+        } catch (e) { if (!FX) return json({ error: 'BNR nicht erreichbar' }, 502); }
+      }
+      return json({ source: 'BNR', date: FX.date, EUR_RON: FX.eur }, 200, { 'Cache-Control': 'max-age=600' });
     }
     if ((m = url.pathname.match(/^\/amp\/([a-z]{2})$/)) && req.method === 'GET') {
       if (!COUNTRIES.has(m[1])) return json({ error: 'country' }, 400);

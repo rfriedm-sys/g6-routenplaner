@@ -13,8 +13,9 @@ import { serverHealth, serverFetch, whoAmI, serverUrl } from './server.js';
 import { VOICES, speakNatural, voiceState } from './voice.js';
 import { applyLang } from './i18n.js';
 
-export const VERSION = '0.13.1';
+export const VERSION = '0.13.2';
 const NEWS = [
+  ['0.13.2', ['EUR/RON: offizieller BNR-Tageskurs mit 4 Nachkommastellen, täglich automatisch (Laden & Tarife, „Jetzt holen“)', 'OBD: bekannter Adapter wird nach dem Start 2 Minuten lang alle 15 s still gesucht', 'OBD nicht verbunden: großer Knopf „OBD verbinden“ unter Planen, in der Navigation die Akku-Anzeige antippen', 'Diensttest zeigt, ob der Browser stilles Wiederverbinden kann']],
   ['0.13', ['Neues Design „reduziert“: Schrift Inter, ruhige Flächen ohne Rahmen, blaue Akzentfarbe', 'Tag- und Nachtansicht für die ganze App und die Karten: automatisch nach Sonnenstand, unter Einstellungen → Dienste & App auch fest auf Tag oder Nacht', 'Einstellungen als Übersicht mit sechs Kacheln (Fahrzeug, Laden, Navigation, Adressbuch, Konto, Dienste) – jede Kachel zeigt den aktuellen Stand, Probleme stehen oben']],
   ['0.12.6', ['Spart TomTom-Kontingent: Adresssuche über OpenStreetMap (Photon); findet sie nichts, kannst du gezielt „mit TomTom suchen“ antippen', 'Ladersuche außerhalb der Ampwhere-Länder zuerst über Open Charge Map, TomTom nur noch für Lücken über 40 km (eine Abfrage je Lücke)']],
   ['0.12.5', ['Adresssuche funktioniert auch, wenn das TomTom-Suchkontingent aufgebraucht ist (dann über OpenStreetMap/Photon)']],
@@ -306,7 +307,8 @@ $('#inDepart').value = nowLocal();
 // Akku vom Auto
 export function updateCarInfo() {
   const c = obd.connected ? { ...obd.data, t: obd.lastUpdate } : lastCar();
-  if (!c || c.soc == null) { $('#carInfo').textContent = 'Kein Wert vom Auto – OBD oben verbinden oder Akku von Hand eintragen.'; return; }
+  $('#obdPrompt').classList.toggle('hidden', obd.connected || !obd.supported);
+  if (!c || c.soc == null) { $('#carInfo').textContent = 'Kein Wert vom Auto – OBD verbinden oder Akku von Hand eintragen.'; return; }
   const ago = Math.round((Date.now() - c.t) / 60000);
   $('#carInfo').innerHTML = `Vom Auto: <b>${fmtNum(c.soc)} %</b> (${ago < 1 ? 'gerade' : 'vor ' + ago + ' min'})` + (c.odo ? ` · ${c.odo.toLocaleString('de-DE')} km` : '') + (c.batTMax != null ? ` · Akku ${fmtNum(c.batTMax, 0)} °C` : '');
   if ($('#inSoc')._auto !== false) $('#inSoc').value = Math.round(c.soc);
@@ -781,8 +783,10 @@ function renderSettings() {
   $('#inHome').value = S.homePrice; $('#inHome').onchange = e => { S.homePrice = +e.target.value; save(); };
   $('#selHomeCur').value = S.homeCur; $('#selHomeCur').onchange = e => { S.homeCur = e.target.value; save(); };
   $('#selCur').value = S.currency; $('#selCur').onchange = e => { S.currency = e.target.value; save(); toast('Anzeigewährung: ' + S.currency + ' – Route neu berechnen, damit die Kosten umgerechnet werden'); };
-  $('#inFx').value = S.fx.RON; $('#inFx').onchange = e => { S.fx = { RON: +e.target.value, t: Date.now(), manual: true }; save(); };
-  $('#fxInfo').textContent = S.fx.date ? `EZB-Kurs vom ${new Date(S.fx.date).toLocaleDateString('de-DE')}, wird automatisch aktualisiert` : S.fx.manual ? 'von Hand eingetragen' : 'Standardwert';
+  $('#inFx').value = (+S.fx.RON).toFixed(4); $('#inFx').onchange = e => { S.fx = { RON: Math.round(+e.target.value * 1e4) / 1e4, t: Date.now(), manual: true }; save(); renderSettings(); };
+  $('#fxInfo').innerHTML = (S.fx.date && !S.fx.manual ? `${S.fx.src === 'BNR' ? 'BNR-Tageskurs' : 'EZB-Kurs'} vom ${new Date(S.fx.date).toLocaleDateString('de-DE')} · täglich automatisch` : S.fx.manual ? 'von Hand eingetragen – wird beim nächsten BNR-Kurs ersetzt' : 'Standardwert')
+    + ' <button class="btn small" id="btnFxNow" style="margin:4px 0 0">Jetzt holen</button>';
+  $('#btnFxNow').onclick = async () => { await refreshFx(true); renderSettings(); toast(`1 EUR = ${(+S.fx.RON).toFixed(4)} RON (${S.fx.src || '–'})`); };
   $('#vehTitle').textContent = 'Fahrzeug: ' + S.vehicle.name;
   $('#vehForm').innerHTML = VEH.map(([k, l]) => `<div><label>${l}</label><input type="number" step="any" data-v="${k}" value="${S.vehicle[k]}"></div>`).join('');
   $('#vehForm').onchange = e => { const k = e.target.dataset.v; if (k) { S.vehicle[k] = +e.target.value; save(); } };
@@ -841,6 +845,9 @@ $('#btnOcmSave').onclick = async () => {
 $('#btnOcmDel').onclick = () => { S.ocmKey = ''; save(); $('#inOcm').value = ''; $('#ocmStatus').textContent = 'entfernt'; };
 $('#btnKeyDel').onclick = () => { S.tomtomKey = ''; save(); $('#inKey').value = ''; refreshTiles(); keyHint(); };
 $('#btnObdConnect').onclick = () => obd.connect(true);
+$('#obdPrompt').onclick = () => obd.connect(true);
+obd.addEventListener('status', () => updateCarInfo());
+obd.addEventListener('disconnected', () => updateCarInfo());
 $('#btnObdDisconnect').onclick = () => obd.disconnect();
 $('#inObdAuto').onchange = e => { S.obd.autoConnect = e.target.checked; save(); };
 $('#btnVehReset').onclick = () => { S.vehicle = structuredClone(DEFAULTS.vehicle); save(); renderSettings(); };
@@ -858,6 +865,8 @@ $('#btnCheck').onclick = async () => {
     ['Photon (Adresssuche ohne TomTom)', async () => (await fetch('https://photon.komoot.io/api/?q=Sibiu&limit=1')).ok ? 'ok' : 'Fehler'],
     ['OSRM (Routen ohne TomTom)', async () => (await fetch('https://router.project-osrm.org/route/v1/driving/26.1,44.43;24.15,45.79?overview=false')).ok ? 'ok' : 'Fehler'],
     ['OBD-Adapter', async () => obd.connected ? 'verbunden' : (obd.supported ? 'nicht verbunden' : 'Bluetooth fehlt')],
+    ['OBD still wiederverbinden', async () => { if (!navigator.bluetooth?.getDevices) return 'nicht möglich in diesem Browser – zum Verbinden immer einmal tippen'; const l = await navigator.bluetooth.getDevices(); return l.length ? `ok (bekannt: ${l.map(d => d.name || '?').join(', ')})` : 'möglich, aber noch kein Adapter gemerkt – einmal per Tipp verbinden'; }],
+    ['BNR-Kurs', async () => { const f = await refreshFx(true); return f?.src === 'BNR' ? `ok: 1 EUR = ${(+f.RON).toFixed(4)} RON (${f.date})` : 'nicht erreichbar, EZB-Kurs genutzt'; }],
   ];
   const lines = [];
   for (const [n, f] of tests) { let r; try { r = await f(); } catch (e) { r = e.message; } lines.push(`<div>${/^ok|verbunden$/.test(r) ? '✓' : '•'} <b>${n}</b>: ${esc(r)}</div>`); out.innerHTML = lines.join(''); }
@@ -909,7 +918,7 @@ export const stats = new Stats();
 if (!S.glDefault) { S.glDefault = true; if (new URLSearchParams(location.search).get('beta') !== '0') S.navMap = 'gl'; save(); }
 $('#ver').textContent = 'v' + VERSION + (S.navMap !== 'gl' ? ' · flache Karte' : '');
 S.favorites.forEach(f => { if (!f.kind) f.kind = 'fav'; if (!f.addr) f.addr = ''; });
-renderProvChips(); fillLists(); keyHint(); updateCarInfo(); refreshFx();
+renderProvChips(); fillLists(); keyHint(); updateCarInfo(); refreshFx(); setInterval(() => refreshFx(), 3 * 3600000);
 // Sprache der Oberfläche
 function setUiLang(l) { S.uiLang = l; save(); applyLang(document.body); $('#btnLang').textContent = l === 'en' ? 'DE' : 'EN'; $('#inUiLang').value = l; }
 $('#btnLang').onclick = () => setUiLang(S.uiLang === 'en' ? 'de' : 'en');
@@ -929,7 +938,12 @@ startSync(() => { setUiLang(S.uiLang || 'de'); renderProvChips(); fillLists(); k
 checkImport((msg, ok) => { toast(msg); if (ok) { syncPull().catch(() => {}); renderProvChips(); fillLists(); keyHint(); renderSettings(); $('#ver').textContent = 'v' + VERSION + (S.navMap !== 'gl' ? ' · flache Karte' : ''); } });
 window.addEventListener('hashchange', () => checkImport((msg, ok) => { toast(msg); if (ok) location.reload(); }));
 gpsOnce().then(drawMarkers);
-if (S.obd.autoConnect && obd.supported) obd.connect(false);
+// OBD: bekannten Adapter still verbinden – 2 Minuten lang alle 15 s (Adapter wacht erst mit der Zündung auf)
+if (S.obd.autoConnect && obd.supported) {
+  let tries = 0;
+  const tryObd = async () => { if (obd.connected) return; const ok = await obd.connect(false); if (!ok && ++tries < 8) setTimeout(tryObd, 15000); };
+  tryObd();
+}
 // Bildschirm wach halten, solange die App offen ist
 let wake; async function keepAwake() { try { wake = await navigator.wakeLock?.request('screen'); } catch {} }
 keepAwake(); document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && keepAwake());

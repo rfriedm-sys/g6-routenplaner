@@ -47,6 +47,7 @@ export class Nav {
     $('#nearAC').onchange = () => this.loadNear();
     $$('[data-near]').forEach(b => b.onclick = () => { this.nearMode = b.dataset.near; $$('[data-near]').forEach(x => x.classList.toggle('on', x === b)); this.loadNear(); });
     obd.addEventListener('data', () => this.renderTiles());
+    $('#socPill').onclick = () => { if (!obd.connected && obd.supported) obd.connect(true); };
     setInterval(() => { $('#navClock').textContent = fmtTime(Date.now()); }, 5000);
   }
   async ensureMap() {
@@ -627,7 +628,7 @@ export class Nav {
     const lc = lastCar();
     $('#tSoc').textContent = live != null ? Math.round(live) + ' %' : (lc?.soc != null ? Math.round(lc.soc) + ' %' : '–');
     const bt = d.batTMax ?? lc?.batTMax;
-    $('#tBat').innerHTML = (live != null ? 'vom Auto, live' : lc ? `zuletzt ${fmtTime(lc.t)}` : 'OBD nicht verbunden') + (bt != null ? `<br><span class="${bt < 15 ? 'bad' : bt < 25 ? 'warn' : 'ok'}">● ${Math.round(bt)} °C ${bt < 15 ? 'kalt' : bt < 25 ? 'kühl' : 'gut'}</span> <span class="muted">Akku</span>` : '') + (d.powerKW != null && obd.connected ? `<br>${fmtNum(d.powerKW)} kW` : '');
+    $('#tBat').innerHTML = (live != null ? 'vom Auto, live' : lc ? `zuletzt ${fmtTime(lc.t)}` : (obd.supported ? '<span style="color:var(--link);font-weight:600">OBD verbinden</span>' : 'OBD nicht verbunden')) + (bt != null ? `<br><span class="${bt < 15 ? 'bad' : bt < 25 ? 'warn' : 'ok'}">● ${Math.round(bt)} °C ${bt < 15 ? 'kalt' : bt < 25 ? 'kühl' : 'gut'}</span> <span class="muted">Akku</span>` : '') + (d.powerKW != null && obd.connected ? `<br>${fmtNum(d.powerKW)} kW` : '');
   }
   renderDest() {
     const el = $('#destTile');

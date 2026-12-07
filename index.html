@@ -62,6 +62,7 @@
           <div><label>Akku am Ziel %</label><input id="inDestSoc" type="number" min="0" max="100"></div>
         </div>
         <div id="carInfo" class="small muted"></div>
+        <button id="obdPrompt" class="btn primary hidden" style="margin-top:8px;width:100%">OBD verbinden (ein Tipp)</button>
         <div class="grid2">
           <div><label>Reserve am Lader %</label><input id="inReserve" type="number" min="3" max="40"></div>
           <div><label>Max. Tempo km/h</label><input id="inMaxSpeed" type="number" min="60" max="200" step="10"></div>
@@ -120,7 +121,7 @@
       </div>
       <div class="navTR">
         <div class="pill speed"><span id="tSpeed" class="v">–</span><span class="u">km/h</span><span id="tLimit"></span></div>
-        <div class="pill soc"><span id="tSoc" class="v">–</span><span id="tBat" class="u"></span></div>
+        <button class="pill soc" id="socPill" style="border:0;font:inherit;cursor:pointer"><span id="tSoc" class="v">–</span><span id="tBat" class="u"></span></button>
         <div id="nextPill" class="pill next hidden"></div>
         <div class="pill tiny"><span id="navClock">--:--</span> · <span id="navGps">GPS …</span></div>
         <div id="tRadar" class="pill tiny hidden"></div>
