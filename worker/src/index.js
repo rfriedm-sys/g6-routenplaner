@@ -10,7 +10,8 @@
 // Alles außer /health braucht einen gültigen Zugangscode im Header X-Access.
 const ALLOWED = ['https://rfriedm-sys.github.io', 'http://localhost:8765'];
 const COUNTRIES = new Set(['ro', 'bg', 'gr', 'hu', 'md', 'rs']);
-let FX = null;   // BNR-Kurs, je Server-Instanz 1 h zwischengespeichert
+let FX = null;
+const OSM = new Map();   // OpenStreetMap-Antworten, 30 min je Server-Instanz   // BNR-Kurs, je Server-Instanz 1 h zwischengespeichert
 const CODE_CACHE = new Map(), TTS_COUNT = new Map(), FAILS = new Map(), WRITES = new Map(), AMP = new Map();
 let HAS_ADMIN = false;
 const CODE_RE = /^[2-9A-HJKMNP-Z]{4}-[2-9A-HJKMNP-Z]{4}-[2-9A-HJKMNP-Z]{4}$/;
@@ -113,6 +114,32 @@ export default {
         if (out && out.audio && typeof out.audio === 'string') out = Uint8Array.from(atob(out.audio), c => c.charCodeAt(0));
         return new Response(out, { headers: { ...cors, 'Content-Type': 'audio/mpeg', 'Cache-Control': 'public, max-age=604800' } });
       } catch (e) { console.log('tts', e); return json({ error: 'Sprachausgabe gerade nicht verfügbar' }, 502); }
+    }
+    if (url.pathname === '/osm' && req.method === 'POST') {
+      // OpenStreetMap-Abfrage (Overpass) mit Ausweich-Servern und kurzem Wiederholen – der Hauptserver ist oft überlastet.
+      // Antwort wird unverändert weitergereicht (kein Auswerten: 10 ms Rechenzeit im Gratis-Tarif).
+      const q = (await req.text()).slice(0, 2000);
+      if (!/^\[out:json\]/.test(q)) return json({ error: 'query' }, 400);
+      const hit = OSM.get(q);
+      if (hit && Date.now() - hit.t < 1800e3) return new Response(hit.body.slice(0), { headers: { ...cors, 'Content-Type': 'application/json', 'X-Cache': 'hit' } });
+      const UA = { 'User-Agent': 'g6-routenplaner/1.0 (private EV route planner)', 'Content-Type': 'application/x-www-form-urlencoded' };
+      const servers = ['https://overpass-api.de/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter', 'https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
+      const tried = [];
+      for (let k = 0; k < servers.length; k++) {
+        if (k === 2) await new Promise(r => setTimeout(r, 1500));   // kurz warten, dann Hauptserver noch einmal
+        try {
+          const r = await fetch(servers[k], { method: 'POST', headers: UA, body: 'data=' + encodeURIComponent(q) });
+          const body = await r.arrayBuffer();
+          const head = new TextDecoder().decode(body.slice(0, 40));
+          if (r.ok && head.trimStart().startsWith('{')) {
+            if (OSM.size > 200) OSM.clear();
+            OSM.set(q, { t: Date.now(), body });
+            return new Response(body.slice(0), { headers: { ...cors, 'Content-Type': 'application/json' } });
+          }
+          tried.push(servers[k].split('/')[2] + ' ' + r.status);
+        } catch (e) { tried.push(servers[k].split('/')[2] + ' ' + (e.message || e)); }
+      }
+      return json({ error: 'OpenStreetMap gerade überlastet', tried }, 503);
     }
     if (url.pathname === '/fx' && req.method === 'GET') {
       // Offizieller Tageskurs der Rumänischen Nationalbank (wird werktags gegen 13 Uhr veröffentlicht)

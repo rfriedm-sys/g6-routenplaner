@@ -12,6 +12,16 @@ const memo = new Map();
 async function overpass(q) {
   const hit = memo.get(q); if (hit && Date.now() - hit.t < 30 * 60000) return hit.j;
   let last;
+  // 1) über den eigenen Server (probiert mehrere Overpass-Server, wiederholt, speichert zwischen)
+  try {
+    const { serverFetch, hasAccess } = await import('./server.js');
+    if (hasAccess()) {
+      const r = await serverFetch('/osm', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: q });
+      if (r.ok) { const j = await r.json(); memo.set(q, { t: Date.now(), j }); return j; }
+      last = new Error((await r.json().catch(() => ({}))).error || 'Server ' + r.status);
+    }
+  } catch (e) { last = e; }
+  // 2) direkt
   for (const u of SERVERS) {
     const ac = new AbortController(), to = setTimeout(() => ac.abort(), 9000);
     try {
