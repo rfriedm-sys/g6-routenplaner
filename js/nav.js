@@ -658,14 +658,23 @@ export class Nav {
     try {
       const r = this.nearMode === 'dest' ? 20000 : 25000;
       const minKW = $('#nearAC').checked ? 3 : 50;
-      let cs = await TT.chargersNear(c, r, minKW);
-      try { cs = TT.mergeSources(cs, await TT.chargersNearOCM(c, r, minKW)); } catch {}
-      try { const O = await import('./official.js'); await O.attachOfficial(cs); cs = TT.mergeSources(cs, await O.officialNear(c, r / 1000, minKW)); } catch {}
-      try { const A = await import('./ampwhere.js'); await A.attachAmp(cs); cs = TT.mergeSources(cs, await A.ampNear(c, r / 1000, minKW)); } catch {}
+      // Zuerst die freien Quellen: Ampwhere (mit Live-Belegung), Open Charge Map, offizielle Daten – gleichzeitig.
+      // TomTom (knappes Suchkontingent) nur, wo Ampwhere nicht abdeckt und die anderen zu wenig finden.
+      const A = await import('./ampwhere.js'), O = await import('./official.js');
+      const [amp, ocm, off] = await Promise.all([
+        A.ampNear(c, r / 1000, minKW).catch(() => []),
+        TT.chargersNearOCM(c, r, minKW).catch(() => []),
+        O.officialNear(c, r / 1000, minKW).catch(() => []),
+      ]);
+      let cs = TT.mergeSources(TT.mergeSources(amp, ocm), off);
+      if (!A.ampCovers([c]) && cs.length < 5 && !TT.searchBlocked()) {
+        try { const tt = await TT.chargersNear(c, r, minKW); cs = TT.mergeSources(tt, cs); } catch (e) { console.warn(e.message); }
+      }
+      try { await O.attachOfficial(cs); await A.attachAmp(cs); } catch {}
       const { providerOf } = await import('./store.js');
       cs.forEach(x => { x.prov = providerOf(x.name, x.brands); x.d = TT.dist(c, x); });
       cs = cs.filter(x => S.providers[x.prov.id]?.on !== false).sort((a, b) => a.d - b.d).slice(0, 15);
-      await Promise.allSettled(cs.filter(x => x.availId && !x.avail?.known).map(async x => { x.avail = await TT.availability(x.availId); }));
+      if (!TT.searchBlocked()) await Promise.allSettled(cs.filter(x => x.availId && !x.avail?.known).map(async x => { x.avail = await TT.availability(x.availId); }));
       const soc = this.liveSoc() ?? lastCar()?.soc;
       list.innerHTML = cs.map((x, i) => {
         const a = x.avail, col = !a?.known ? 'muted' : a.avail >= 2 ? 'ok' : a.avail === 1 ? 'warn' : 'bad';
