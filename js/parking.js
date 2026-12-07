@@ -33,10 +33,34 @@ async function overpass(q) {
   }
   throw new Error((last?.message || 'OpenStreetMap nicht erreichbar') + ' – später erneut versuchen');
 }
+// Hauptquelle: Nominatim (offizielle OpenStreetMap-Ortssuche) – schnell und zuverlässig; höchstens 1 Abfrage je Sekunde,
+// darum Zwischenspeicher und ein einfacher Takt.
+let lastNom = 0;
+async function nominatim(p, radius) {
+  const dLat = radius / 111000 * 1.15, dLon = dLat / Math.cos(p.lat * Math.PI / 180);
+  const vb = [p.lon - dLon, p.lat + dLat, p.lon + dLon, p.lat - dLat].map(x => x.toFixed(5)).join(',');
+  const u = `https://nominatim.openstreetmap.org/search?q=[parking]&format=jsonv2&viewbox=${vb}&bounded=1&limit=50&extratags=1&accept-language=${S.uiLang === 'en' ? 'en' : 'de'}`;
+  const hit = memo.get(u); if (hit && Date.now() - hit.t < 30 * 60000) return hit.j;
+  const wait = lastNom + 1100 - Date.now(); if (wait > 0) await new Promise(r => setTimeout(r, wait));
+  lastNom = Date.now();
+  const ac = new AbortController(), to = setTimeout(() => ac.abort(), 8000);
+  try {
+    const r = await fetch(u, { signal: ac.signal });
+    if (!r.ok) throw new Error('Nominatim ' + r.status);
+    const arr = await r.json();
+    // in die Form der Overpass-Antwort bringen, damit die Auswertung gleich bleibt
+    const j = { elements: arr.filter(x => x.type === 'parking' || x.category === 'amenity').map(x => ({ type: x.osm_type, id: x.osm_id, lat: +x.lat, lon: +x.lon, tags: { amenity: 'parking', name: x.name || undefined, ...(x.extratags || {}) } })) };
+    memo.set(u, { t: Date.now(), j });
+    return j;
+  } finally { clearTimeout(to); }
+}
+
 /** Parkplätze um p (Radius in m), sortiert nach Fußweg. Private und Kundenparkplätze werden ausgelassen. */
 export async function parkingNear(p, radius = 1000) {
   const q = `[out:json][timeout:12];nwr["amenity"="parking"](around:${radius},${p.lat.toFixed(5)},${p.lon.toFixed(5)});out center tags 150;`;
-  const j = await overpass(q);
+  let j;
+  try { j = await nominatim(p, radius); if (!j.elements.length) throw new Error('leer'); }
+  catch { j = await overpass(q); }            // Ersatz: Overpass über den eigenen Server bzw. direkt
   const out = [];
   for (const e of j.elements || []) {
     const tg = e.tags || {}, lat = e.lat ?? e.center?.lat, lon = e.lon ?? e.center?.lon;
@@ -46,6 +70,7 @@ export async function parkingNear(p, radius = 1000) {
     const cap = parseInt(tg.capacity, 10);
     if (type === 'lot' && cap > 0 && cap < 5) continue;          // Mini-Flächen weglassen
     const air = dist(p, { lat, lon });
+    if (air > radius * 1.1) continue;
     out.push({
       id: e.type + e.id, lat, lon, type, name: tg.name || tg.operator || typeName(type),
       fee: tg.fee === 'yes' ? true : tg.fee === 'no' ? false : null,
