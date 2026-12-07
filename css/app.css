@@ -272,3 +272,10 @@ input[type=checkbox]{width:24px;height:24px;min-height:0;accent-color:var(--acc)
 .navStage.idle{grid-template-columns:minmax(0,1fr)}
 .navStage.idle .navSide{display:none}
 .btn.go{background:#1f9d55;border-color:#1f9d55;color:#fff}
+
+/* v0.12: Lader und Reichweite auf der Navi-Karte */
+.cpin{display:flex;align-items:center;gap:3px;padding:2px 6px 2px 3px;border-radius:12px;background:#14181e;color:#fff;font:700 12px/1 system-ui,sans-serif;border:2px solid #fff;box-shadow:0 2px 6px #0008;white-space:nowrap;transform:translate(-30%,-50%)}
+.cpin i{width:12px;height:12px;border-radius:50%;display:inline-block}
+.cpin.ok i{background:#2fbf71}.cpin.busy i{background:#e5a23a}.cpin.bad i{background:#d64545}.cpin.unk i{background:#8a93a0}
+.rpin{padding:3px 7px;border-radius:10px;font:800 12px/1 system-ui,sans-serif;color:#111;border:2px solid #fff;box-shadow:0 2px 6px #0008;white-space:nowrap}
+.rpin.warn{background:#ffcc33}.rpin.zero{background:#ff4d4d;color:#fff}

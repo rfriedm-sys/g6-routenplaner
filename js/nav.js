@@ -9,6 +9,16 @@ import { maneuverSVG, signpost, lanesHTML, roadShield } from './maneuver.js';
 import { speakNatural, prefetch } from './voice.js';
 import { LeafletNavMap, GLNavMap, loadMapLibre } from './navmap.js';
 const L = (de, en) => (S.navLang === 'de' ? de : en);   // Sprache der Ansagen
+export function clearResume() { try { localStorage.removeItem('g6rp.resume'); } catch {} }
+export function readResume() { try { const r = JSON.parse(localStorage.getItem('g6rp.resume') || 'null'); return r && Date.now() - r.t < 20 * 60000 ? r : null; } catch { return null; } }
+// Sonne über dem Horizont? (grobe Formel, genügt für Tag-/Nachtfarben der Karte)
+export function sunUp(lat, lon, d = new Date()) {
+  const rad = Math.PI / 180, day = (d - Date.UTC(d.getUTCFullYear(), 0, 0)) / 864e5;
+  const decl = -23.44 * Math.cos(rad * 360 / 365 * (day + 10));
+  const ha = ((d.getUTCHours() + d.getUTCMinutes() / 60 + lon / 15) - 12) * 15;
+  const alt = Math.asin(Math.sin(lat * rad) * Math.sin(decl * rad) + Math.cos(lat * rad) * Math.cos(decl * rad) * Math.cos(ha * rad)) / rad;
+  return alt > -3;
+}
 
 export class Nav {
   constructor(app) {
@@ -54,6 +64,7 @@ export class Nav {
         try { await loadMapLibre(); m = new GLNavMap('navMap'); } catch (e) { console.warn('MapLibre nicht verfügbar', e); }
       }
       this.map = m || new LeafletNavMap('navMap');
+      this.applyTheme(); setInterval(() => this.applyTheme(), 10 * 60000);
       // Karte von Hand verschoben/gezoomt: Mitführen pausieren, nach 10 s ohne Berührung automatisch zurück
       this.map.onDrag(() => {
         if (this.follow) this.pausedView = S.navView || 'heading';
@@ -109,10 +120,13 @@ export class Nav {
     clearInterval(this.t4); this.t4 = setInterval(() => this.updateCountry(), 180000);
     this.updateCountry(); this.loadCams();
     if (this.map) this.drawRoute();
+    this.arrivedDest = false; this.saveResume();
+    clearTimeout(this.socT); this.socT = setTimeout(() => this.askSoc(), 90000);
     this.say(p.stops.length ? L(`Navigation gestartet. Erster Ladestopp: ${p.stops[0].c.name}.`, `Navigation started. First charging stop: ${p.stops[0].c.name}.`) : L('Navigation gestartet.', 'Navigation started.'));
     this.render(); this.center();
   }
   stop() {
+    clearResume(); clearTimeout(this.socT);
     this.active = false; clearInterval(this.t1); clearInterval(this.t2); clearInterval(this.t3); clearInterval(this.t4);
     this.map?.clear(); $('#instr').classList.add('hidden'); $('#navBanner').classList.add('hidden');
     this.say(L('Navigation beendet.', 'Navigation ended.')); this.render(); showView('plan');
@@ -145,7 +159,59 @@ export class Nav {
     this.stops.forEach((s, i) => this.map.addMarker(s.c.lat, s.c.lon, `<div class="pin" style="background:${s.c.prov.color}">${i + 1}</div>`, 30, `<b>${esc(s.c.name)}</b><br>${Math.round(s.c.maxKW)} kW`));
     if (this.radarAllowed()) (this.cams || []).filter(c => c.on).forEach(c => this.map.addMarker(c.lat, c.lon, '<div class="pin" style="background:#c33;width:24px;height:24px;font-size:12px">📷</div>', 24));
     if (this.dest) this.map.addMarker(this.dest.lat, this.dest.lon, '<div class="pin" style="background:#222">🏁</div>', 30);
+    this.drawChargers(); this.drawRange();
     if (this.gps) this.map.setMe(this.gps.lat, this.gps.lon, this.heading);
+  }
+  // Schnelllader entlang der nächsten 80 km mit freien Punkten und Ampelfarbe
+  drawChargers() {
+    const cs = (this.plan?.chargers || []).filter(c => c.maxKW >= Math.min(S.plan.minKW, 100) && !this.stops.some(s => s.c.id === c.id));
+    const ahead = cs.map(c => ({ c, off: this.cumd[this.nearest(c, 0, this.route.points.length - 1)] }))
+      .filter(x => x.off > this.offM - 500 && x.off < this.offM + 80000).sort((a, b) => a.off - b.off).slice(0, 25);
+    for (const { c } of ahead) {
+      const a = c.avail, cls = !a?.known ? 'unk' : a.oos >= a.total ? 'bad' : a.avail === 0 ? 'busy' : 'ok';
+      const txt = a?.known ? `${a.avail}/${a.total}` : `${Math.round(c.maxKW)}`;
+      this.map.addMarker(c.lat, c.lon, `<div class="cpin ${cls}"><i></i>${txt}</div>`, 1, `<b>${esc(c.name)}</b><br>${Math.round(c.maxKW)} kW${a?.known ? ` · ${a.avail} von ${a.total} frei` : ''}`);
+    }
+  }
+  // Reichweite auf der Route: gelb, wo der Akku unter die Reserve fällt, rot bei 0 % (mit Laden an den geplanten Stopps)
+  drawRange() {
+    const marks = this.rangeMarks(); this.rangeShown = marks.map(m => m.lvl).join();
+    for (const m of marks) {
+      const p = this.route.points[m.i];
+      this.map.addMarker(p.lat, p.lon, `<div class="rpin ${m.lvl === 0 ? 'zero' : 'warn'}">${m.lvl} %</div>`, 1, m.lvl === 0 ? 'Akku leer (Prognose)' : `Akku unter ${m.lvl} % (Prognose)`);
+    }
+  }
+  rangeMarks() {
+    if (!this.cumd) return [];
+    const cap = S.vehicle.capacity, ratio = this.ratio || 1, end = this.cumd[this.cumd.length - 1];
+    let soc = this.liveSoc() ?? this.socAt(this.offM) ?? this.startSoc;
+    if (soc == null) return [];
+    const reserve = S.plan.reserve || 10, stops = this.stops.filter(s => !s.arrived).map(s => s.routeOff).sort((a, b) => a - b);
+    const out = []; let off = this.offM, si = 0;
+    const want = [reserve, 0];
+    for (let i = this.offIdx + 1; i < this.cumd.length && want.length; i++) {
+      const d = this.cumd[i];
+      soc -= (d - off) * this.kWhPerM * ratio / cap * 100; off = d;
+      if (si < stops.length && d >= stops[si]) { soc = Math.max(soc, this.stops.find(s => s.routeOff === stops[si])?.target ?? soc); si++; }
+      while (want.length && soc <= want[0] && d < end) out.push({ lvl: want.shift(), i });
+    }
+    return out;
+  }
+  applyTheme() {
+    if (!this.map?.setTheme) return;
+    const p = this.gps || this.app.gps || { lat: 45, lon: 25 };
+    this.map.setTheme(sunUp(p.lat, p.lon));
+  }
+  // Fortsetzen nach Neuladen/Neustart (z. B. Auto aus und wieder an)
+  saveResume() {
+    try { localStorage.setItem('g6rp.resume', JSON.stringify({ t: Date.now(), dest: this.dest, vias: this.vias, soc: Math.round(this.liveSoc() ?? this.socAt(this.offM) ?? this.startSoc ?? 0) })); } catch {}
+  }
+  // Kommt nach 90 s kein Ladestand vom Auto: einmal nachfragen
+  askSoc() {
+    if (!this.active || this.liveSoc() != null) return;
+    let v = Math.round(this.socAt?.(this.offM) ?? this.startSoc ?? 50);
+    const draw = () => this.banner(`Kein Ladestand vom Auto (OBD). Aktueller Akku: <b>${v} %</b>`, [['Übernehmen', () => { this.manualSoc = { soc: v, off: this.offM, t: Date.now() }; this.startSoc = v; this.lastSocCheck = { soc: v, off: this.offM, t: Date.now() }; toast('Ladestand übernommen: ' + v + ' %'); this.drawRoute(); }], ['−5', () => { v = Math.max(1, v - 5); draw(); }], ['−1', () => { v = Math.max(1, v - 1); draw(); }], ['+1', () => { v = Math.min(100, v + 1); draw(); }], ['+5', () => { v = Math.min(100, v + 5); draw(); }]]);
+    draw();
   }
 
   // ---------- GPS ----------
@@ -240,6 +306,10 @@ export class Nav {
       this.stops.shift(); this.lastSocCheck = { soc: obd.data.soc ?? next.target, off: this.offM, t: Date.now() };
       this.say(this.stops[0] ? L(`Weiter zum nächsten Ladestopp: ${this.stops[0].c.name}.`, `Continue to the next charging stop: ${this.stops[0].c.name}.`) : L('Weiter zum Ziel.', 'Continue to your destination.'));
     }
+    if (!this.arrivedDest && this.dest && this.cumd && this.cumd[this.cumd.length - 1] - this.offM < 60 && TT.dist(this.gps, this.dest) < 120) {
+      this.arrivedDest = true; clearResume();
+      this.say(L('Sie haben Ihr Ziel erreicht.', 'You have arrived at your destination.'));
+    }
     this.checkSpeed(); this.checkCams(); this.checkPreheat();
     // Ansagen
     const n = this.nextInstr();
@@ -278,7 +348,11 @@ export class Nav {
   }
 
   // ---------- Prognose und Neuplanung ----------
-  liveSoc() { return obd.connected && obd.data.soc != null ? obd.data.soc : null; }
+  liveSoc() {
+    if (obd.connected && obd.data.soc != null) return obd.data.soc;
+    const m = this.manualSoc;   // von Hand eingegeben: mit dem Plan-Verbrauch fortschreiben
+    return m ? Math.max(0, m.soc - (this.offM - m.off) * (this.kWhPerM || 0) / S.vehicle.capacity * 100) : null;
+  }
   socAt(off) {
     const live = this.liveSoc(), cap = S.vehicle.capacity;
     if (live == null) return null;
@@ -291,6 +365,8 @@ export class Nav {
   }
   async liveCheck() {
     if (!this.active) return;
+    this.saveResume();
+    if (this.rangeMarks().map(m => m.lvl).join() !== this.rangeShown) this.drawRoute();
     const next = this.stops[0];
     const target = next ? next.routeOff : this.cumd[this.cumd.length - 1];
     const arr = this.socAt(target);
@@ -324,12 +400,36 @@ export class Nav {
       } else this.banner(`${esc(s.c.name)}: ${why}. Kein freier Ausweichlader in der Nähe bekannt.`, [['Neu planen', () => this.replanFromHere('Neu geplant')]]);
     }
   }
+  // Alle 5 min: aktuelle Route mit Verkehr neu bewerten. Gleicher Weg → still übernehmen (neue Zeiten).
+  // Anderer, mindestens 3 min schnellerer Weg → anbieten (Übernehmen / Ablehnen, nach 15 s automatisch übernehmen).
   async trafficCheck() {
-    if (!this.active || !TT.hasKey() || this.rerouting) return;
-    const before = this.remainingSec(this.cumd[this.cumd.length - 1]);
-    await this.reroute(null);
-    const after = this.remainingSec(this.cumd[this.cumd.length - 1]);
-    if (after - before > 300) { this.say(L(`Verkehr: etwa ${Math.round((after - before) / 60)} Minuten Verzögerung.`, `Traffic: about ${Math.round((after - before) / 60)} minutes delay.`)); }
+    if (!this.active || !TT.hasKey() || this.rerouting || !this.gps) return;
+    const end = this.cumd[this.cumd.length - 1];
+    const beforeSec = this.remainingSec(end), restM = end - this.offM;
+    let cand;
+    try { cand = await this.routeFromHere(); } catch { return; }
+    if (!cand) return;
+    const gain = beforeSec - cand.sec;
+    const samePath = Math.abs(cand.km * 1000 - restM) < Math.max(400, restM * 0.02);
+    if (samePath || gain < 180) {
+      const delay = cand.sec - beforeSec;
+      if (samePath) { this.setRoute(cand, this.stops); this.render(); }
+      if (delay > 300) this.say(L(`Verkehr: etwa ${Math.round(delay / 60)} Minuten Verzögerung.`, `Traffic: about ${Math.round(delay / 60)} minutes delay.`));
+      return;
+    }
+    const min = Math.round(gain / 60);
+    const take = () => { clearInterval(this.offerT); this.setRoute(cand, this.stops); this.offCount = 0; this.spoken.clear(); this.saveResume(); this.render(); toast(L('Schnellere Route übernommen', 'Faster route applied')); };
+    this.say(L(`Schnellere Route gefunden, ${min} Minuten schneller.`, `Faster route found, saves ${min} minutes.`));
+    let n = 15;
+    const draw = () => this.banner(L(`Schnellere Route: <b>${min} min</b> schneller (${fmtNum(cand.km, 0)} km). Übernehme in ${n} s …`, `Faster route: <b>${min} min</b> quicker (${fmtNum(cand.km, 0)} km). Applying in ${n} s …`), [[L('Übernehmen', 'Apply'), take], [L('Anzeigen', 'Show'), () => { clearInterval(this.offerT); this.map?.overview(cand.points); setTimeout(draw, 50); }], [L('Ablehnen', 'Decline'), () => clearInterval(this.offerT)]]);
+    draw();
+    clearInterval(this.offerT);
+    if (S.plan.autoFaster !== false) this.offerT = setInterval(() => { n--; if (n <= 0) { take(); $('#navBanner').classList.add('hidden'); } else if (!$('#navBanner').classList.contains('hidden')) draw(); else clearInterval(this.offerT); }, 1000);
+  }
+  async routeFromHere() {
+    const rest = [...this.stops.map(s => ({ p: s.c, off: Math.max(s.routeOff, this.offM + 1) })), ...this.vias.map(v => ({ p: v, off: this.cumd[this.nearest(v, 0, this.route.points.length - 1)] })).filter(x => x.off > this.offM)].sort((a, b) => a.off - b.off);
+    const [rt] = await TT.route([this.gps, ...rest.map(r => r.p), this.dest], { ...this.app.lastOpt, alternatives: 0, heading: (this.gps.speed ?? 0) >= 15 ? this.gps.heading : null, departAt: null });
+    return rt;
   }
   async switchStop(c) {
     const s = this.stops[0];
@@ -346,7 +446,7 @@ export class Nav {
       this.vias = this.vias.filter(v => rest.some(r => r.p === v));
       const locs = [this.gps, ...rest.map(r => r.p), this.dest];
       const [rt] = await TT.route(locs, { ...this.app.lastOpt, alternatives: 0, heading: (this.gps.speed ?? 0) >= 15 ? this.gps.heading : null, departAt: null });
-      this.setRoute(rt, this.stops);
+      this.setRoute(rt, this.stops); this.saveResume();
       this.offCount = 0; this.spoken.clear();
       if (msg) toast(msg);
       this.render();

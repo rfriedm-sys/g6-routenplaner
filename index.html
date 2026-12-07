@@ -65,7 +65,9 @@
           <div><label>Reserve am Lader %</label><input id="inReserve" type="number" min="3" max="40"></div>
           <div><label>Max. Tempo km/h</label><input id="inMaxSpeed" type="number" min="60" max="200" step="10"></div>
           <div><label>Routenart</label><select id="inRouteType"><option value="fastest">Schnellste</option><option value="eco">Sparsam</option><option value="shortest">Kürzeste</option></select></div>
-          <div><label>Maut</label><label class="check"><input id="inTolls" type="checkbox"> Mautstraßen meiden</label></div>
+          <div><label>Maut</label><label class="check"><input id="inTolls" type="checkbox"> Mautstraßen meiden</label>
+        <label class="check"><input id="inMotorways" type="checkbox"> Autobahnen meiden</label>
+        <label class="check"><input id="inFerries" type="checkbox"> Fähren meiden</label></div>
         </div>
       </div>
       <div>
@@ -203,6 +205,7 @@
     <h2>Warnungen unterwegs</h2>
     <label class="check"><input id="inWarnSpeed" type="checkbox"> Ansage bei Überschreiten des Tempolimits (Limits von TomTom)</label>
     <div class="row mt"><label class="small" style="margin:0">Toleranz km/h</label><input id="inSpeedTol" type="number" min="0" max="20" style="max-width:120px"></div>
+    <label class="check"><input id="inAutoFaster" type="checkbox"> Schnellere Route unterwegs nach 15 s automatisch übernehmen (sonst nur anbieten)</label>
     <label>Sprache der Ansagen und Abbiegehinweise <select id="inNavLang"><option value="en">English</option><option value="de">Deutsch</option></select></label>
     <label>Stimme <select id="inVoiceMode"><option value="cloud">Natürlich (über deinen Server, nur Englisch)</option><option value="browser">Browser-Stimme</option></select></label>
     <div class="row"><select id="inVoiceSpeaker"></select><button id="btnVoiceTest" class="btn">▶ Probe hören</button></div>

@@ -14,9 +14,10 @@ export class LeafletNavMap {
     this.me = L.marker([45.9, 24.9], { icon: this.meIcon(0), zIndexOffset: 2000 });
   }
   meIcon(h) { return L.divIcon({ className: '', iconSize: [38, 38], iconAnchor: [19, 19], html: `<div style="transform:rotate(${h || 0}deg)">${arrowSVG}</div>` }); }
+  setTheme(day) { if (this.day === day) return; this.day = day; this.refresh(); }
   refresh() {
     if (this.base) this.map.removeLayer(this.base); if (this.traf) this.map.removeLayer(this.traf);
-    this.base = L.tileLayer(TT.tileUrl(true), { maxZoom: 19, attribution: TT.hasKey() ? '© TomTom' : '© OSM' }).addTo(this.map);
+    this.base = L.tileLayer(TT.tileUrl(!this.day), { maxZoom: 19, attribution: TT.hasKey() ? '© TomTom' : '© OSM' }).addTo(this.map);
     const tr = TT.trafficTileUrl(); this.traf = tr ? L.tileLayer(tr, { maxZoom: 19, opacity: .8 }).addTo(this.map) : null;
   }
   resize() { this.map.invalidateSize(); }
@@ -56,28 +57,37 @@ export class GLNavMap {
     const key = S.tomtomKey;
     this.map = new maplibregl.Map({
       container: id, center: [24.9, 45.9], zoom: 6, pitch: 0, bearing: 0, maxPitch: 60,
-      style: `https://api.tomtom.com/style/1/style/22.2.1-*?key=${key}&map=basic_night&traffic_flow=flow_relative0`,
+      style: GLNavMap.styleUrl(false),
       attributionControl: { customAttribution: '© TomTom' },
       transformRequest: url => (/api\.tomtom\.com/.test(url) && !/[?&]key=/.test(url)) ? { url: url + (url.includes('?') ? '&' : '?') + 'key=' + key } : { url },
     });
     this.map.addControl(new maplibregl.NavigationControl({ showCompass: true, visualizePitch: true }), 'top-right');
-    this.map.on('load', () => {
+    // nach jedem Stilwechsel (Tag/Nacht) die eigenen Ebenen neu anlegen
+    this.map.on('style.load', () => {
+      if (this.map.getSource('route')) return;
       this.map.addSource('route', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
       this.map.addLayer({ id: 'route-casing', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#1b3a66', 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 6, 16, 18] } });
       this.map.addLayer({ id: 'route-line', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#4c8dff', 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 4, 16, 12] } });
+      if (this.routeData) this.map.getSource('route').setData(this.routeData);
       this.ready = true; this.queue.splice(0).forEach(f => f());
     });
     const el = document.createElement('div'); el.innerHTML = arrowSVG;
     this.me = new maplibregl.Marker({ element: el, rotationAlignment: 'map', pitchAlignment: 'map' });
   }
+  static styleUrl(day) { return `https://api.tomtom.com/style/1/style/22.2.1-*?key=${S.tomtomKey}&map=${day ? 'basic_main' : 'basic_night'}&traffic_flow=flow_relative0`; }
+  setTheme(day) {
+    if (this.day === day || this.day === undefined && !day) { this.day = day; return; }
+    this.day = day; this.ready = false; this.map.setStyle(GLNavMap.styleUrl(day));
+  }
   whenReady(f) { this.ready ? f() : this.queue.push(f); }
   refresh() {}
   resize() { this.map.resize(); }
   onDrag(cb) { this.map.on('dragstart', cb); ['rotatestart', 'zoomstart', 'pitchstart'].forEach(ev => this.map.on(ev, e => { if (e.originalEvent) cb(); })); }
-  clear() { this.markers.forEach(m => m.remove()); this.markers = []; this.whenReady(() => this.map.getSource('route').setData({ type: 'FeatureCollection', features: [] })); }
+  clear() { this.markers.forEach(m => m.remove()); this.markers = []; this.routeData = { type: 'FeatureCollection', features: [] }; this.whenReady(() => this.map.getSource('route').setData(this.routeData)); }
   drawRoute(points) {
     const coords = points.map(p => [p.lon, p.lat]);
-    this.whenReady(() => this.map.getSource('route').setData({ type: 'Feature', geometry: { type: 'LineString', coordinates: coords } }));
+    this.routeData = { type: 'Feature', geometry: { type: 'LineString', coordinates: coords } };
+    this.whenReady(() => this.map.getSource('route').setData(this.routeData));
   }
   addMarker(lat, lon, html, size = 30, popup) {
     const el = document.createElement('div'); el.innerHTML = html; el.style.width = el.style.height = size + 'px';

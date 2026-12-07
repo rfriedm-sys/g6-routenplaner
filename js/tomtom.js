@@ -85,6 +85,8 @@ export async function route(locations, o = {}) {
   p.append('sectionType', 'lanes');
   if (o.maxSpeed) p.set('vehicleMaxSpeed', String(o.maxSpeed));
   if (o.avoidTolls) p.append('avoid', 'tollRoads');
+  if (o.avoidMotorways) p.append('avoid', 'motorways');
+  if (o.avoidFerries) p.append('avoid', 'ferries');
   if (o.departAt) p.set('departAt', o.departAt);
   if (o.heading != null && Number.isFinite(o.heading)) p.set('vehicleHeading', String(Math.round(o.heading)));
   if (!hasKey()) return routeOSRM(locations, o);

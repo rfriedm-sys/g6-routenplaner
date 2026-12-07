@@ -1,4 +1,4 @@
-import { S, save, PROVIDERS, allProviders, addProvider, priceFor, stationKey, isAC, providerOf, tariffOf, personalFactor, DEFAULTS, CURRENCIES, money, refreshFx } from './store.js';
+import { S, save, PROVIDERS, allProviders, addProvider, priceFor, stationKey, isAC, providerOf, tariffOf, personalFactor, DEFAULTS, CURRENCIES, money, refreshFx, toDisplay } from './store.js';
 import * as TT from './tomtom.js';
 import { planFull, socProfile, chargeMinutes, stopCost } from './planner.js';
 import { obd } from './obd.js';
@@ -12,8 +12,9 @@ import { serverHealth, serverFetch, whoAmI, serverUrl } from './server.js';
 import { VOICES, speakNatural, voiceState } from './voice.js';
 import { applyLang } from './i18n.js';
 
-export const VERSION = '0.11.1';
+export const VERSION = '0.12';
 const NEWS = [
+  ['0.12', ['Reichweite auf der Route: gelbe Marke, wo der Akku unter die Reserve fällt, rote bei 0 % (Prognose mit deinem Live-Verbrauch und den geplanten Stopps)', 'Schnelllader der nächsten 80 km auf der Navi-Karte, mit freien Punkten und Ampelfarbe', 'Schnellere Route unterwegs (ab 3 min) wird angeboten: Übernehmen, Anzeigen, Ablehnen – nach 15 s automatisch übernommen (abschaltbar)', 'Navigation läuft nach Neuladen oder Neustart des Autos innerhalb von 20 min von selbst weiter', 'Karte hell am Tag, dunkel in der Nacht (nach Sonnenstand)', 'Autobahnen und Fähren meiden', 'Kein Ladestand vom Auto nach 90 s: Abfrage mit −5/−1/+1/+5', 'Ansage bei Ankunft am Ziel']],
   ['0.11.1', ['In Rumänien, Bulgarien, Griechenland, Ungarn, Moldau und Serbien sucht die App Lader nur noch über Ampwhere und Open Charge Map – schneller und ohne TomTom-Kontingent', 'Ist das TomTom-Kontingent aufgebraucht, versucht die App 30 Minuten lang keine TomTom-Suche mehr (statt jedes Mal zu warten)']],
   ['0.11', ['Routenberechnung deutlich schneller: alle Routen gleichzeitig, die erste erscheint sofort; kurze Strecken ohne Ladebedarf ohne Ladersuche; Suchabfragen parallel und 10 Minuten zwischengespeichert; Wetter und Ampwhere laufen nebenher']],
   ['0.10.2', ['Neuer Name: EV Routeplaner, mit neuem App-Symbol']],
@@ -230,6 +231,8 @@ for (const [sel, k] of bind) {
   el.onchange = () => { S.plan[k] = el.type === 'number' || /^\d+$/.test(el.value) ? +el.value : el.value; save(); };
 }
 $('#inTolls').checked = S.plan.avoidTolls; $('#inTolls').onchange = e => { S.plan.avoidTolls = e.target.checked; save(); };
+$('#inMotorways').checked = !!S.plan.avoidMotorways; $('#inMotorways').onchange = e => { S.plan.avoidMotorways = e.target.checked; save(); };
+$('#inFerries').checked = !!S.plan.avoidFerries; $('#inFerries').onchange = e => { S.plan.avoidFerries = e.target.checked; save(); };
 $('#inOnlyFavs').checked = S.plan.onlyFavs; $('#inOnlyFavs').onchange = e => { S.plan.onlyFavs = e.target.checked; save(); };
 function renderProvChips() {
   $('#provChips').innerHTML = allProviders().map(p => {
@@ -302,7 +305,7 @@ export async function plan(opts = {}) {
     const factor = S.useFactor ? personalFactor() : 1;
     const dep = new Date($('#inDepart').value);
     const departAt = dep > new Date(Date.now() + 5 * 60000) ? dep.toISOString().slice(0, 19) : null;
-    const ropt = { routeType: S.plan.routeType, maxSpeed: S.plan.maxSpeed, avoidTolls: S.plan.avoidTolls, tempC: app.tempC, factor, departAt, alternatives: opts.keepRoutes ? 0 : 2 };
+    const ropt = { routeType: S.plan.routeType, maxSpeed: S.plan.maxSpeed, avoidTolls: S.plan.avoidTolls, avoidMotorways: S.plan.avoidMotorways, avoidFerries: S.plan.avoidFerries, tempC: app.tempC, factor, departAt, alternatives: opts.keepRoutes ? 0 : 2 };
     if (!opts.keepRoutes) {
       status('Routen werden berechnet' + (TT.hasKey() ? ' (TomTom, mit Verkehr)' : ' (OpenStreetMap)') + ' …');
       app.routes = await TT.route(locs, ropt);
@@ -347,6 +350,12 @@ $('#btnClear').onclick = () => {
 // ---------------- Darstellung ----------------
 const RCOL = ['#4c8dff', '#9aa0a6', '#9aa0a6'];
 function renderAll() { renderCards(); renderMap(); renderChart(); renderSchedule(); }
+// Kosten der ganzen Fahrt: Ladestopps zum Stationspreis + übrige Energie zum Strompreis zu Hause (+ Ladeverluste)
+function routeCost(p) {
+  const charged = p.stops.reduce((a, s) => a + (s.kWh || 0), 0);
+  const rest = Math.max(0, (p.kWh || 0) - charged) * (1 + (S.lossPct || 0) / 100);
+  return (p.cost || 0) + toDisplay(rest * (S.homePrice || 0), S.homeCur || 'EUR');
+}
 function renderCards() {
   $('#routeCards').innerHTML = app.plans.map((p, i) => {
     if (!p) return '';
@@ -361,6 +370,7 @@ function renderCards() {
         <span>Verkehr</span><span>${p.delaySec > 60 ? '+' + fmtDur(p.delaySec) + ' Stau' : 'frei'}</span>
         <span>Ladestopps</span><span>${p.stops.length} · ${fmtDur(p.chargeMin * 60)}</span>
         <span>Ladekosten</span><span>${p.cost ? money(p.cost) : '–'}</span>
+        <span>Kosten gesamt ≈</span><span>${money(routeCost(p))}</span>
         <span>Ankunft</span><span>${fmtTime(p.arrival)} · ${p.feasible ? Math.round(p.arriveSoc) + ' %' : '<b class="bad">nicht erreichbar</b>'}</span>
       </div>
       ${p.feasible ? '' : '<div class="warnbox">Nicht durchplanbar – siehe Hinweise</div>'}
@@ -648,6 +658,7 @@ function renderSettings() {
     await speakNatural(txt, () => { const u = new SpeechSynthesisUtterance(txt); u.lang = S.navLang === 'de' ? 'de-DE' : 'en-GB'; speechSynthesis.speak(u); }, 20000);
     $('#voiceInfo').textContent = voiceState.error ? 'Natürliche Stimme nicht erreichbar (' + voiceState.error + ') – Browser-Stimme verwendet.' : (S.voice.mode === 'cloud' && S.navLang !== 'de' ? 'Natürliche Stimme aktiv.' : 'Browser-Stimme aktiv' + (S.navLang === 'de' ? ' (die natürliche Stimme gibt es nur auf Englisch).' : '.'));
   };
+  $('#inAutoFaster').checked = S.plan.autoFaster !== false; $('#inAutoFaster').onchange = e => { S.plan.autoFaster = e.target.checked; save(); };
   $('#inNavLang').value = S.navLang || 'en'; $('#inNavLang').onchange = e => { S.navLang = e.target.value; save(); toast(S.navLang === 'de' ? 'Ansagen auf Deutsch – gilt ab der nächsten Routenberechnung' : 'Announcements in English – applies from the next route calculation'); };
   $('#inNavGL').checked = S.navMap === 'gl'; $('#inNavGL').onchange = e => { S.navMap = e.target.checked ? 'gl' : 'leaflet'; save(); toast('Wird beim nächsten Laden der Seite aktiv'); };
   $('#inPreheat').checked = S.warn.preheat; $('#inPreheat').onchange = e => { S.warn.preheat = e.target.checked; save(); };
@@ -806,7 +817,7 @@ function keyHint() { $('#keyHint').classList.toggle('hidden', TT.hasKey()); }
 export const nav = new Nav(app);
 // Schnellstart aus „Unterwegs“: Ziel antippen → ab aktuellem Standort planen → Navigation starten
 app.quickGo = async f => {
-  setStart(null); app.vias = []; renderVias();
+  setStart(null); app.vias = (f.vias || []).filter(Boolean); renderVias();
   setDest({ name: f.name, lat: f.lat, lon: f.lon, addr: f.addr });
   app.routes = []; app.plans = [];
   await plan();
@@ -828,6 +839,14 @@ function setUiLang(l) { S.uiLang = l; save(); applyLang(document.body); $('#btnL
 $('#btnLang').onclick = () => setUiLang(S.uiLang === 'en' ? 'de' : 'en');
 $('#inUiLang').onchange = e => setUiLang(e.target.value);
 setUiLang(S.uiLang || 'de');
+// Navigation fortsetzen, wenn die Seite während einer Fahrt neu geladen wurde (Auto aus/an, Browser neu)
+setTimeout(async () => {
+  const { readResume } = await import('./nav.js'); const r = readResume(); if (!r || !r.dest) return;
+  toast(S.uiLang === 'en' ? 'Resuming navigation …' : 'Navigation wird fortgesetzt …');
+  for (let i = 0; i < 16 && obd.data.soc == null; i++) await new Promise(res => setTimeout(res, 500));   // kurz auf OBD warten
+  if (!$('#inSoc').value) $('#inSoc').value = Math.round(obd.data.soc ?? r.soc ?? 0) || '';
+  try { app.vias = (r.vias || []).filter(Boolean); await app.quickGo({ ...r.dest, vias: app.vias }); } catch (e) { toast(e.message); }
+}, 2500);
 startSync(() => { setUiLang(S.uiLang || 'de'); renderProvChips(); fillLists(); keyHint(); toast('Einstellungen vom anderen Gerät übernommen'); });
 checkImport((msg, ok) => { toast(msg); if (ok) { syncPull().catch(() => {}); renderProvChips(); fillLists(); keyHint(); renderSettings(); $('#ver').textContent = 'v' + VERSION + (S.navMap !== 'gl' ? ' · flache Karte' : ''); } });
 window.addEventListener('hashchange', () => checkImport((msg, ok) => { toast(msg); if (ok) location.reload(); }));
