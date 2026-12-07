@@ -88,6 +88,8 @@ for (const [id, t] of Object.entries(state.providers)) {
   if (t.ct != null) { if (t.ct && !t.price) { t.price = t.ct / 100; t.cur = 'EUR'; t.block = (t.block || 0) / 100; } delete t.ct; }
 }
 if (state.homeCt != null) { state.homePrice = state.homeCt / 100; delete state.homeCt; }
+// Darstellung: frühere Werte dark/light → automatisch nach Sonnenstand (v0.13)
+if (!['auto', 'day', 'night'].includes(state.theme)) state.theme = 'auto';
 
 // Daten aus Übertragungs-Links und Abgleich bereinigen: nur erwartete Typen, keine Fremd-Markup-Reste
 // (Namen werden zwar beim Anzeigen maskiert, Kennungen/Farben/Zahlen landen aber in Attributen)

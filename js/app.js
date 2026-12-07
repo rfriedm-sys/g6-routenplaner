@@ -13,7 +13,7 @@ import { serverHealth, serverFetch, whoAmI, serverUrl } from './server.js';
 import { VOICES, speakNatural, voiceState } from './voice.js';
 import { applyLang } from './i18n.js';
 
-export const VERSION = '0.13';
+export const VERSION = '0.13.1';
 const NEWS = [
   ['0.13', ['Neues Design „reduziert“: Schrift Inter, ruhige Flächen ohne Rahmen, blaue Akzentfarbe', 'Tag- und Nachtansicht für die ganze App und die Karten: automatisch nach Sonnenstand, unter Einstellungen → Dienste & App auch fest auf Tag oder Nacht', 'Einstellungen als Übersicht mit sechs Kacheln (Fahrzeug, Laden, Navigation, Adressbuch, Konto, Dienste) – jede Kachel zeigt den aktuellen Stand, Probleme stehen oben']],
   ['0.12.6', ['Spart TomTom-Kontingent: Adresssuche über OpenStreetMap (Photon); findet sie nichts, kannst du gezielt „mit TomTom suchen“ antippen', 'Ladersuche außerhalb der Ampwhere-Länder zuerst über Open Charge Map, TomTom nur noch für Lücken über 40 km (eine Abfrage je Lücke)']],
