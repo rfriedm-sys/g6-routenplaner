@@ -13,7 +13,7 @@ import { serverHealth, serverFetch, whoAmI, serverUrl } from './server.js';
 import { VOICES, speakNatural, voiceState } from './voice.js';
 import { applyLang } from './i18n.js';
 
-export const VERSION = '0.14.2';
+export const VERSION = '0.14.3';
 const NEWS = [
   ['0.14', ['Parken am Ziel: öffentliche Parkplätze, Parkhäuser und Tiefgaragen aus OpenStreetMap – sortiert nach Fußweg, mit Gebühr, Plätzen, Öffnungszeiten und Höhe', 'Filter: Parkhaus/Tiefgarage, kostenlos, mit Ladesäule (Belegung live aus Ampwhere)', '„Hinfahren“ macht den Parkplatz zum Ziel; unter Planen „P Parken“, in der Navigation der P-Knopf', 'In der Navigation erscheinen 3 km vor dem Ziel automatisch P-Symbole auf der Karte']],
   ['0.13.9', ['Ladeplanung: Wer mit wenig Akku losfährt, bekommt einen starken Lader gleich am Anfang (z. B. 300 kW in der Stadt) statt eines schwachen 50-kW-Laders weiter hinten']],
@@ -189,6 +189,7 @@ function autocomplete(input, onPick) {
 }
 function setStart(p) { app.start = p; $('#inStart').value = p ? p.name : ''; drawMarkers(); }
 function setDest(p) {
+  if (p && !p.parking) import('./parking.js').then(P => P.parkingNear(p, 1000)).catch(() => {});   // Parkplätze schon mal im Hintergrund holen
   app.dest = p; $('#inDest').value = p ? p.name : ''; drawMarkers();
   if (p) { S.recent = [p, ...S.recent.filter(r => r.name !== p.name)].slice(0, 12); save(); fillLists(); }
 }
@@ -287,13 +288,15 @@ export async function openParking(inNav = false) {
   await loadParking();
 }
 async function loadParking() {
+  const seq = park.seq = (park.seq || 0) + 1;   // spätere Antworten früherer Suchen verwerfen
   $('#parkList').innerHTML = `<div class="small muted">${tl('Suche Parkplätze …', 'Searching parking …')}</div>`;
   try {
     const P = await import('./parking.js');
-    park.list = await P.attachCharging(await P.parkingNear(park.center, +$('#parkRadius').value));
-    renderParking();
+    const list = await P.attachCharging(await P.parkingNear(park.center, +$('#parkRadius').value));
+    if (seq !== park.seq) return;
+    park.list = list; renderParking();
     if (nav.active || park.inNav) { nav.parkList = park.list; nav.drawRoute?.(); }
-  } catch (e) { $('#parkList').innerHTML = `<div class="bad small">${esc(e.message)}</div>`; }
+  } catch (e) { if (seq === park.seq) $('#parkList').innerHTML = `<div class="bad small">${esc(e.message)}</div> <button class="btn small" id="parkRetry">${tl('Nochmal versuchen', 'Try again')}</button>`; $('#parkRetry')?.addEventListener('click', loadParking); }
 }
 async function renderParking() {
   const P = await import('./parking.js'), f = park.filter;

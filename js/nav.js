@@ -315,7 +315,7 @@ export class Nav {
     // 3 km vor dem Ziel: Parkplätze ums Ziel holen und auf der Karte zeigen
     if (!this.parkTried && this.dest && this.cumd && this.cumd[this.cumd.length - 1] - this.offM < 3000 && !this.dest.parking) {
       this.parkTried = true;
-      import('./parking.js').then(P => P.parkingNear(this.dest, 700)).then(l => { this.parkList = l; if (this.active) this.drawRoute(); }).catch(() => {});
+      import('./parking.js').then(P => P.parkingNear(this.dest, 1000)).then(l => { this.parkList = l; if (this.active) this.drawRoute(); }).catch(() => {});
     }
     this.checkSpeed(); this.checkCams(); this.checkPreheat();
     // Ansagen

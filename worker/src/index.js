@@ -26,7 +26,7 @@ function newCode() {
 const VOICES = new Set(['thalia', 'luna', 'helena', 'athena', 'asteria', 'orion', 'arcas', 'apollo', 'zeus', 'hermes', 'aurora', 'iris', 'delia', 'cora', 'draco', 'jupiter']);
 
 export default {
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
     const url = new URL(req.url), origin = req.headers.get('Origin') || '';
     const cors = {
       'Access-Control-Allow-Origin': ALLOWED.includes(origin) ? origin : ALLOWED[0],
@@ -116,28 +116,33 @@ export default {
       } catch (e) { console.log('tts', e); return json({ error: 'Sprachausgabe gerade nicht verfügbar' }, 502); }
     }
     if (url.pathname === '/osm' && req.method === 'POST') {
-      // OpenStreetMap-Abfrage (Overpass) mit Ausweich-Servern und kurzem Wiederholen – der Hauptserver ist oft überlastet.
+      // OpenStreetMap-Abfrage (Overpass): Speicher → KV (7 Tage, Parkplätze ändern sich selten) → mehrere Server mit Zeitlimit.
       // Antwort wird unverändert weitergereicht (kein Auswerten: 10 ms Rechenzeit im Gratis-Tarif).
       const q = (await req.text()).slice(0, 2000);
       if (!/^\[out:json\]/.test(q)) return json({ error: 'query' }, 400);
+      const out = (body, src) => new Response(body.slice(0), { headers: { ...cors, 'Content-Type': 'application/json', 'X-Source': src } });
       const hit = OSM.get(q);
-      if (hit && Date.now() - hit.t < 1800e3) return new Response(hit.body.slice(0), { headers: { ...cors, 'Content-Type': 'application/json', 'X-Cache': 'hit' } });
-      const UA = { 'User-Agent': 'g6-routenplaner/1.0 (private EV route planner)', 'Content-Type': 'application/x-www-form-urlencoded' };
-      const servers = ['https://overpass-api.de/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter', 'https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
+      if (hit && Date.now() - hit.t < 1800e3) return out(hit.body, 'memory');
+      const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(q)))].map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 40);
+      const kv = env.SYNC ? await env.SYNC.get('osm:' + hash, 'arrayBuffer') : null;
+      if (kv) { OSM.set(q, { t: Date.now(), body: kv }); return out(kv, 'kv'); }
+      const H = { 'User-Agent': 'g6-routenplaner/1.0 (private EV route planner)', 'Content-Type': 'application/x-www-form-urlencoded' };
+      const servers = ['https://overpass-api.de/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://overpass-api.de/api/interpreter'];
       const tried = [];
       for (let k = 0; k < servers.length; k++) {
-        if (k === 2) await new Promise(r => setTimeout(r, 1500));   // kurz warten, dann Hauptserver noch einmal
+        if (k === 3) await new Promise(r => setTimeout(r, 1200));   // kurz warten, dann Hauptserver noch einmal
         try {
-          const r = await fetch(servers[k], { method: 'POST', headers: UA, body: 'data=' + encodeURIComponent(q) });
+          const r = await fetch(servers[k], { method: 'POST', headers: H, body: 'data=' + encodeURIComponent(q), signal: AbortSignal.timeout(k === 0 ? 6000 : 7000) });
           const body = await r.arrayBuffer();
           const head = new TextDecoder().decode(body.slice(0, 40));
           if (r.ok && head.trimStart().startsWith('{')) {
             if (OSM.size > 200) OSM.clear();
             OSM.set(q, { t: Date.now(), body });
-            return new Response(body.slice(0), { headers: { ...cors, 'Content-Type': 'application/json' } });
+            if (env.SYNC) ctx?.waitUntil?.(env.SYNC.put('osm:' + hash, body, { expirationTtl: 7 * 86400 }));
+            return out(body, servers[k].split('/')[2]);
           }
           tried.push(servers[k].split('/')[2] + ' ' + r.status);
-        } catch (e) { tried.push(servers[k].split('/')[2] + ' ' + (e.message || e)); }
+        } catch (e) { tried.push(servers[k].split('/')[2] + ' ' + (e.name === 'TimeoutError' ? 'Zeitlimit' : (e.message || e))); }
       }
       return json({ error: 'OpenStreetMap gerade überlastet', tried }, 503);
     }
