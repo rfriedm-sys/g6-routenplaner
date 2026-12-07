@@ -292,6 +292,12 @@ export function thin(pts, max) {
   for (let i = 0; i < max; i++) out.push(pts[Math.round(i * step)]);
   return out;
 }
+// Richtung von a nach b in Grad (0 = Nord, 90 = Ost)
+export function bearing(a, b) {
+  const r = Math.PI / 180, y = Math.sin((b.lon - a.lon) * r) * Math.cos(b.lat * r);
+  const x = Math.cos(a.lat * r) * Math.sin(b.lat * r) - Math.sin(a.lat * r) * Math.cos(b.lat * r) * Math.cos((b.lon - a.lon) * r);
+  return (Math.atan2(y, x) / r + 360) % 360;
+}
 export function dist(a, b) {
   const R = 6371000, toR = Math.PI / 180;
   const dLat = (b.lat - a.lat) * toR, dLon = (b.lon - a.lon) * toR;

@@ -673,16 +673,49 @@ export class Nav {
       try { await O.attachOfficial(cs); await A.attachAmp(cs); } catch {}
       const { providerOf } = await import('./store.js');
       cs.forEach(x => { x.prov = providerOf(x.name, x.brands); x.d = TT.dist(c, x); });
-      cs = cs.filter(x => S.providers[x.prov.id]?.on !== false).sort((a, b) => a.d - b.d).slice(0, 15);
+      cs = cs.filter(x => S.providers[x.prov.id]?.on !== false);
+      this.rankNear(cs, c);
+      cs = cs.sort((a, b) => a.score - b.score).slice(0, 15);
       if (!TT.searchBlocked()) await Promise.allSettled(cs.filter(x => x.availId && !x.avail?.known).map(async x => { x.avail = await TT.availability(x.availId); }));
       const soc = this.liveSoc() ?? lastCar()?.soc;
       list.innerHTML = cs.map((x, i) => {
         const a = x.avail, col = !a?.known ? 'muted' : a.avail >= 2 ? 'ok' : a.avail === 1 ? 'warn' : 'bad';
-        const arr = soc != null && this.nearMode === 'here' ? ` · an ca. ${Math.round(soc - x.d / 1000 * 1.3 * 0.2 / S.vehicle.capacity * 100)} %` : '';
-        return `<div class="item"><span class="cdot" style="background:${x.prov.color}"></span><div><b>${esc(x.name)}</b><div class="small muted">${esc(x.address)}</div><div class="small">${fmtNum(x.d / 1000, 1)} km Luftlinie · ${esc(x.prov.name)} · ${Math.round(x.maxKW)} kW${x.dc || x.maxKW > 43 ? '' : ' AC'}${arr}${(() => { const pr = priceFor(x); return pr.price ? ` · ${fmtNum(pr.price, 2)} ${pr.cur}/kWh` : ''; })()}</div>${a?.known ? `<div class="${col}" style="font-weight:700">● ${a.avail} von ${a.total} frei</div>` : '<div class="small muted">Belegung unbekannt</div>'}</div><button class="btn ${i === 0 ? 'on' : ''}" data-add="${i}">+ Stopp</button></div>`;
+        const arr = soc != null && this.nearMode === 'here' ? ` · an ca. ${Math.round(soc - x.driveM / 1000 * (this.kWhPerM ? this.kWhPerM * 1000 * (this.ratio || 1) : 0.2) / S.vehicle.capacity * 100)} %` : '';
+        return `<div class="item"><span class="cdot" style="background:${x.prov.color}"></span><div><b>${esc(x.name)}</b><div class="small muted">${esc(x.address)}</div><div class="small">${x.where} · ${esc(x.prov.name)} · ${Math.round(x.maxKW)} kW${x.dc || x.maxKW > 43 ? '' : ' AC'}${arr}${(() => { const pr = priceFor(x); return pr.price ? ` · ${fmtNum(pr.price, 2)} ${pr.cur}/kWh` : ''; })()}</div>${a?.known ? `<div class="${col}" style="font-weight:700">● ${a.avail} von ${a.total} frei</div>` : '<div class="small muted">Belegung unbekannt</div>'}</div><button class="btn ${i === 0 ? 'on' : ''}" data-add="${i}">+ Stopp</button></div>`;
       }).join('') || '<div class="small muted mt">Keine Schnelllader gefunden.</div>';
       list.querySelectorAll('[data-add]').forEach(b => b.onclick = () => this.addStop(cs[+b.dataset.add]));
     } catch (e) { list.innerHTML = `<div class="bad small mt">${esc(e.message)}</div>`; }
+  }
+  // Lader bewerten: wie weit muss ich fahren (driveM) und wie viel Umweg kostet er (detourM)?
+  // Mit Navigation: entlang der Route – Lader hinter mir kosten Hin- und Rückweg. Ohne: Fahrtrichtung, sonst Luftlinie.
+  rankNear(cs, c) {
+    const R = 1.3;   // Straße ist im Mittel ~30 % länger als die Luftlinie
+    const km = m => fmtNum(m / 1000, 1);
+    const routeOK = this.active && this.route && this.cumd && this.nearMode === 'here';
+    const head = this.gps?.heading, moving = (this.gps?.speed ?? 0) >= 15 && Number.isFinite(head);
+    for (const x of cs) {
+      if (routeOK) {
+        const i = this.nearest(x, 0, this.route.points.length - 1);
+        const perp = TT.dist(x, this.route.points[i]) * R, along = this.cumd[i] - this.offM;
+        if (along >= -150) {
+          x.driveM = along + perp; x.detourM = 2 * perp; x.behind = false;
+          x.where = perp < 300 ? `an der Strecke in ${km(along)} km` : `an der Strecke in ${km(along)} km · Umweg ${km(x.detourM)} km`;
+        } else {
+          const back = (-along) + perp;   // zurück bis zur Abzweigung plus hin
+          x.driveM = back; x.detourM = 2 * back; x.behind = true;
+          x.where = `<span class="warn">liegt hinter dir</span> · Umweg ${km(x.detourM)} km`;
+        }
+      } else if (moving && this.nearMode === 'here') {
+        const b = TT.bearing(c, x);
+        const diff = b == null ? 0 : Math.abs(((b - head + 540) % 360) - 180);
+        x.driveM = x.d * R; x.behind = diff > 100; x.detourM = x.behind ? 2 * x.driveM : 0;
+        x.where = x.behind ? `<span class="warn">hinter dir</span> · ${km(x.d)} km Luftlinie` : `in Fahrtrichtung · ${km(x.d)} km Luftlinie`;
+      } else {
+        x.driveM = x.d * R; x.detourM = 0; x.behind = false;
+        x.where = `${km(x.d)} km Luftlinie`;
+      }
+      x.score = x.driveM + x.detourM;
+    }
   }
   async addStop(c) {
     const target = +$('#nearTarget').value;
