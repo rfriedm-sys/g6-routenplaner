@@ -81,9 +81,9 @@ export class Nav {
     if (this.watch != null || !navigator.geolocation) return;
     this.watch = navigator.geolocation.watchPosition(p => this.onPos(p), e => { $('#navGps').textContent = 'GPS: ' + e.message; }, { enableHighAccuracy: true, maximumAge: 1000, timeout: 20000 });
   }
-  say(t) {
+  say(t, maxWait) {
     if (!this.sound) return;
-    speakNatural(t, () => this.sayBrowser(t));
+    speakNatural(t, () => this.sayBrowser(t), maxWait);
   }
   sayBrowser(t) {
     if (!window.speechSynthesis) return;
@@ -245,7 +245,7 @@ export class Nav {
     const n = this.nextInstr();
     if (n) for (const th of [1000, 300, 60]) {
       const key = n.idx + '@' + th;
-      if (n.d <= th && n.d > th * 0.4 && !this.spoken.has(key)) { this.spoken.add(key); this.say(this.instrText(n.i, th)); break; }
+      if (n.d <= th && n.d > th * 0.4 && !this.spoken.has(key)) { this.spoken.add(key); this.say(this.instrText(n.i, th), th <= 60 ? 1200 : 2500); break; }
     }
     if (n && this.prefIdx !== n.idx) {
       this.prefIdx = n.idx;

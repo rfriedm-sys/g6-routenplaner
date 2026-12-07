@@ -11,7 +11,7 @@ import { startSync, push as syncPush, pull as syncPull, newSyncId, syncState } f
 import { serverHealth } from './server.js';
 import { VOICES, speakNatural, voiceState } from './voice.js';
 
-export const VERSION = '0.9';
+export const VERSION = '0.9.1';
 const NEWS = [
   ['0.9', ['Natürliche Stimme für die Ansagen (Deepgram Aura über deinen eigenen Server) – deutlich flüssiger als die Browser-Stimme. Stimme wählbar unter Einstellungen → Warnungen unterwegs, mit Hörprobe', 'Ansagen werden vorab geladen und kommen ohne Verzögerung; direkt vor dem Abbiegen nur noch die Anweisung selbst („Turn right onto …“)']],
   ['0.8.3', ['Die drehbare Navigationskarte ist jetzt Standard (der Hinweis „Test-Karte“ entfällt). Die flache Karte bleibt als Ausweichlösung in den Einstellungen und springt automatisch ein, wenn ein Browser die drehbare nicht darstellen kann']],

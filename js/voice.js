@@ -25,31 +25,36 @@ export function unlockAudio() {
 }
 addEventListener('pointerdown', unlockAudio, { once: true, capture: true });
 
-async function fetchAudio(text, ms = 3000) {
+// Laufende und fertige Abrufe teilen sich einen Eintrag (kein doppelter Abruf, wenn die Ansage noch lädt)
+function fetchAudio(text) {
   const key = (S.voice?.speaker || 'thalia') + '|' + text;
   if (cache.has(key)) return cache.get(key);
-  const base = await serverUrl(); if (!base) throw new Error('kein Server');
-  const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), ms);
-  try {
-    const r = await fetch(base + '/tts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, speaker: S.voice?.speaker || 'thalia' }), signal: ctl.signal });
-    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'HTTP ' + r.status);
-    const url = URL.createObjectURL(await r.blob());
-    cache.set(key, url);
-    if (cache.size > 80) { const k = cache.keys().next().value; URL.revokeObjectURL(cache.get(k)); cache.delete(k); }
-    lastErr = '';
-    return url;
-  } finally { clearTimeout(to); }
+  const p = (async () => {
+    const base = await serverUrl(); if (!base) throw new Error('kein Server');
+    const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 15000);
+    try {
+      const r = await fetch(base + '/tts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, speaker: S.voice?.speaker || 'thalia' }), signal: ctl.signal });
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'HTTP ' + r.status);
+      lastErr = '';
+      return URL.createObjectURL(await r.blob());
+    } finally { clearTimeout(to); }
+  })();
+  cache.set(key, p);
+  p.catch(() => cache.delete(key));
+  if (cache.size > 80) { const k = cache.keys().next().value; cache.get(k).then(u => URL.revokeObjectURL(u)).catch(() => {}); cache.delete(k); }
+  return p;
 }
 /** Ansagen im Voraus holen, damit sie ohne Verzögerung kommen */
 export function prefetch(texts) {
   if (!cloudOn()) return;
-  texts.filter(Boolean).forEach(t => fetchAudio(t, 8000).catch(e => { lastErr = e.message; }));
+  texts.filter(Boolean).forEach(t => fetchAudio(t).catch(e => { lastErr = e.message; }));
 }
 /** Sprechen: natürliche Stimme, sonst Browser-Stimme */
-export async function speakNatural(text, fallback) {
+// maxWait: so lange höchstens auf die natürliche Stimme warten – danach lieber sofort die Browser-Stimme (Abbiegen darf nicht zu spät kommen)
+export async function speakNatural(text, fallback, maxWait = 5000) {
   if (!cloudOn()) return fallback();
   try {
-    const url = await fetchAudio(text);
+    const url = await Promise.race([fetchAudio(text), new Promise((_, rej) => setTimeout(() => rej(new Error('zu langsam')), maxWait))]);
     if (!audio) audio = new Audio();
     window.speechSynthesis?.cancel();
     audio.pause(); audio.src = url; audio.currentTime = 0;
