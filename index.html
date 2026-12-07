@@ -13,6 +13,7 @@
 <header class="top">
   <div class="brand">G6 <b>Routenplaner</b> <small id="ver"></small></div>
   <button id="obdChip" class="chip" title="OBD-Adapter verbinden"><span class="dot"></span><span id="obdText">OBD verbinden</span></button>
+  <button id="btnLang" class="chip" title="Deutsch / English">EN</button>
   <span id="tripChip" class="chip ghost hidden">● Fahrt wird erfasst</span>
   <nav class="tabs">
     <button data-view="plan" class="on">Planen</button>
@@ -80,6 +81,7 @@
     </div>
     <div class="row mt">
       <button id="btnPlan" class="btn primary big">Routen berechnen</button>
+      <button id="btnNavStart" class="btn go big hidden">🧭 Navigation starten</button>
       <button id="btnClear" class="btn big">✕ Route löschen</button>
     </div>
     <div id="planStatus" class="small muted mt"></div>
@@ -186,6 +188,9 @@
 
 <!-- ================= EINSTELLUNGEN ================= -->
 <main id="view-settings" class="view">
+  <section class="card">
+    <label>Sprache der App <select id="inUiLang"><option value="de">Deutsch</option><option value="en">English</option></select></label>
+  </section>
   <section class="card">
     <h2>OBD-Adapter (iCar Pro 2S)</h2>
     <p class="small muted">Der Browser des G6 liest den Adapter direkt per Bluetooth: Ladestand, Akkutemperatur, Spannung, Strom, Tempo, Kilometerstand und Ladestatus.</p>

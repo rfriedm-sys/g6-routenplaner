@@ -271,3 +271,4 @@ input[type=checkbox]{width:24px;height:24px;min-height:0;accent-color:var(--acc)
 .navStage .navSide #nextStop:empty{display:none}
 .navStage.idle{grid-template-columns:minmax(0,1fr)}
 .navStage.idle .navSide{display:none}
+.btn.go{background:#1f9d55;border-color:#1f9d55;color:#fff}

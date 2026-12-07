@@ -10,9 +10,11 @@ import { hasLive, liveAvail } from './ampwhere.js';
 import { startSync, push as syncPush, pull as syncPull, newSyncId, syncState } from './sync.js';
 import { serverHealth } from './server.js';
 import { VOICES, speakNatural, voiceState } from './voice.js';
+import { applyLang } from './i18n.js';
 
-export const VERSION = '0.9.3';
+export const VERSION = '0.9.4';
 const NEWS = [
+  ['0.9.4', ['Oberfläche auf Deutsch oder Englisch: Knopf DE/EN oben neben „OBD“ oder unter Einstellungen', '„Navigation starten“ steht jetzt in „Planen“ direkt neben „Routen berechnen“']],
   ['0.9', ['Natürliche Stimme für die Ansagen (Deepgram Aura über deinen eigenen Server) – deutlich flüssiger als die Browser-Stimme. Stimme wählbar unter Einstellungen → Warnungen unterwegs, mit Hörprobe', 'Ansagen werden vorab geladen und kommen ohne Verzögerung; direkt vor dem Abbiegen nur noch die Anweisung selbst („Turn right onto …“)']],
   ['0.8.3', ['Die drehbare Navigationskarte ist jetzt Standard (der Hinweis „Test-Karte“ entfällt). Die flache Karte bleibt als Ausweichlösung in den Einstellungen und springt automatisch ein, wenn ein Browser die drehbare nicht darstellen kann']],
   ['0.8.2', ['Ampwhere: DC-Preise aller Anbieter werden erkannt (OMV, PPC, Renovatio, MOL usw.)']],
@@ -316,6 +318,7 @@ export async function plan(opts = {}) {
 }
 function bestIndex() { let b = 0; app.plans.forEach((p, i) => { if (p && (!app.plans[b] || p.totalSec < app.plans[b].totalSec)) b = i; }); return b; }
 
+$('#btnNavStart').onclick = () => { nav.start(); showView('nav'); };
 $('#btnPlan').onclick = () => plan();
 $('#btnClear').onclick = () => {
   app.routes = []; app.plans = []; app.vias = []; renderVias(); setDest(null);
@@ -444,12 +447,12 @@ function preheatHint(s) {
 }
 function renderSchedule() {
   const p = app.plans[app.sel]; const box = $('#schedule');
-  if (!p) { box.classList.add('hidden'); return; }
+  if (!p) { box.classList.add('hidden'); $('#btnNavStart').classList.add('hidden'); return; }
   box.classList.remove('hidden');
   const start = app.locs[0];
   const route = (p.rt2 || p.rt);
-  let html = `<h2>Fahrplan</h2><div class="row"><button class="btn primary big" id="btnNavStart">🧭 Navigation starten</button>
-    <a class="btn" target="_blank" href="${gmapsRoute(p)}">In Google Maps öffnen</a></div>`;
+  $('#btnNavStart').classList.remove('hidden');
+  let html = `<h2>Fahrplan</h2><div class="row"><a class="btn" target="_blank" href="${gmapsRoute(p)}">In Google Maps öffnen</a></div>`;
   html += p.warnings.map(w => `<div class="warnbox">${esc(w)}</div>`).join('');
   html += `<div class="stop"><div class="t">${fmtTime(app.lastOpt.departTime)}</div><div><h3>${esc(start.name || 'Standort des Autos')}</h3><div class="small muted">Start mit ${app.startSoc} %</div></div></div>`;
   p.stops.forEach((s, i) => {
@@ -471,7 +474,7 @@ function renderSchedule() {
   });
   html += `<div class="stop"><div class="t">${fmtTime(p.arrival)}</div><div><h3>🏁 ${esc(app.dest.name)}</h3><div class="small muted">${p.feasible ? 'Ankunft mit ' + Math.round(p.arriveSoc) + ' %' : 'Mit diesem Plan nicht erreichbar'}</div></div></div>`;
   box.innerHTML = html;
-  $('#btnNavStart').onclick = () => { nav.start(); showView('nav'); };
+
   box.querySelectorAll('[data-target]').forEach(el => el.onchange = () => setTarget(+el.dataset.target, +el.value));
   box.querySelectorAll('[data-avoid]').forEach(el => el.onclick = () => avoidStop(+el.dataset.avoid));
   box.querySelectorAll('[data-pe-open]').forEach(el => el.onclick = () => $('#pe' + el.dataset.peOpen).classList.toggle('hidden'));
@@ -732,7 +735,12 @@ if (!S.glDefault) { S.glDefault = true; if (new URLSearchParams(location.search)
 $('#ver').textContent = 'v' + VERSION + (S.navMap !== 'gl' ? ' · flache Karte' : '');
 S.favorites.forEach(f => { if (!f.kind) f.kind = 'fav'; if (!f.addr) f.addr = ''; });
 renderProvChips(); fillLists(); keyHint(); updateCarInfo(); refreshFx();
-startSync(() => { renderProvChips(); fillLists(); keyHint(); toast('Einstellungen vom anderen Gerät übernommen'); });
+// Sprache der Oberfläche
+function setUiLang(l) { S.uiLang = l; save(); applyLang(document.body); $('#btnLang').textContent = l === 'en' ? 'DE' : 'EN'; $('#inUiLang').value = l; }
+$('#btnLang').onclick = () => setUiLang(S.uiLang === 'en' ? 'de' : 'en');
+$('#inUiLang').onchange = e => setUiLang(e.target.value);
+setUiLang(S.uiLang || 'de');
+startSync(() => { setUiLang(S.uiLang || 'de'); renderProvChips(); fillLists(); keyHint(); toast('Einstellungen vom anderen Gerät übernommen'); });
 checkImport((msg, ok) => { toast(msg); if (ok) { syncPull().catch(() => {}); renderProvChips(); fillLists(); keyHint(); renderSettings(); $('#ver').textContent = 'v' + VERSION + (S.navMap !== 'gl' ? ' · flache Karte' : ''); } });
 window.addEventListener('hashchange', () => checkImport((msg, ok) => { toast(msg); if (ok) location.reload(); }));
 gpsOnce().then(drawMarkers);
