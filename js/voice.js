@@ -1,7 +1,7 @@
 // Natürliche Sprachausgabe über den eigenen Server (Deepgram Aura 2, Englisch).
 // Fällt automatisch auf die Browser-Stimme zurück, wenn der Server nicht antwortet.
 import { S } from './store.js';
-import { serverUrl } from './server.js';
+import { serverUrl, serverFetch, hasAccess } from './server.js';
 
 export const VOICES = [['thalia', 'Thalia (weiblich, klar)'], ['luna', 'Luna (weiblich, ruhig)'], ['helena', 'Helena (weiblich, warm)'], ['athena', 'Athena (weiblich, britisch)'],
   ['orion', 'Orion (männlich, ruhig)'], ['arcas', 'Arcas (männlich, natürlich)'], ['apollo', 'Apollo (männlich, freundlich)'], ['draco', 'Draco (männlich, britisch)']];
@@ -9,7 +9,7 @@ const cache = new Map();          // Text → Object-URL
 let audio = null, lastErr = '';
 export const voiceState = { get error() { return lastErr; } };
 
-export const cloudOn = () => (S.voice?.mode || 'cloud') === 'cloud' && S.navLang !== 'de';
+export const cloudOn = () => (S.voice?.mode || 'cloud') === 'cloud' && S.navLang !== 'de' && hasAccess();
 
 // Ein Audio-Element, das beim ersten Tippen freigeschaltet wird (Browser verbieten Ton ohne Berührung)
 function silentWav() {
@@ -33,7 +33,7 @@ function fetchAudio(text) {
     const base = await serverUrl(); if (!base) throw new Error('kein Server');
     const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 15000);
     try {
-      const r = await fetch(base + '/tts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, speaker: S.voice?.speaker || 'thalia' }), signal: ctl.signal });
+      const r = await serverFetch('/tts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, speaker: S.voice?.speaker || 'thalia' }), signal: ctl.signal });
       if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'HTTP ' + r.status);
       lastErr = '';
       return URL.createObjectURL(await r.blob());

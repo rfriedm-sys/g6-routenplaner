@@ -8,12 +8,13 @@ import { officialStatus } from './official.js';
 import { makeLink, checkImport } from './transfer.js';
 import { hasLive, liveAvail } from './ampwhere.js';
 import { startSync, push as syncPush, pull as syncPull, newSyncId, syncState } from './sync.js';
-import { serverHealth } from './server.js';
+import { serverHealth, serverFetch, whoAmI } from './server.js';
 import { VOICES, speakNatural, voiceState } from './voice.js';
 import { applyLang } from './i18n.js';
 
-export const VERSION = '0.9.4';
+export const VERSION = '0.10';
 const NEWS = [
+  ['0.10', ['Persönliche Zugangscodes: Ampwhere-Daten, natürliche Stimme und Abgleich nur noch mit gültigem Code. Tester per Einladungslink, einzeln sperrbar (Einstellungen → Zugang)']],
   ['0.9.4', ['Oberfläche auf Deutsch oder Englisch: Knopf DE/EN oben neben „OBD“ oder unter Einstellungen', '„Navigation starten“ steht jetzt in „Planen“ direkt neben „Routen berechnen“']],
   ['0.9', ['Natürliche Stimme für die Ansagen (Deepgram Aura über deinen eigenen Server) – deutlich flüssiger als die Browser-Stimme. Stimme wählbar unter Einstellungen → Warnungen unterwegs, mit Hörprobe', 'Ansagen werden vorab geladen und kommen ohne Verzögerung; direkt vor dem Abbiegen nur noch die Anweisung selbst („Turn right onto …“)']],
   ['0.8.3', ['Die drehbare Navigationskarte ist jetzt Standard (der Hinweis „Test-Karte“ entfällt). Die flache Karte bleibt als Ausweichlösung in den Einstellungen und springt automatisch ein, wenn ein Browser die drehbare nicht darstellen kann']],
@@ -527,6 +528,65 @@ function renderObdLive() {
 
 // ---------------- Einstellungen ----------------
 const VEH = [['capacity', 'Nutzbare Akkukapazität (kWh)'], ['weight', 'Gewicht inkl. Insassen (kg)'], ['cwA', 'Luftwiderstand cw·A (m²)'], ['roll', 'Rollwiderstand'], ['eff', 'Antriebswirkungsgrad (0–1)'], ['recup', 'Rekuperation (0–1)'], ['base', 'Grundlast (kW)'], ['heat', 'Heizung je °C unter 20 °C (kW)'], ['maxKW', 'Max. Ladeleistung (kW)']];
+// ---- Zugang (Zugangscode) und Testerverwaltung ----
+const inviteLink = code => location.origin + location.pathname + '#invite=' + code;
+const inviteMail = (name, code) => 'mailto:?subject=' + encodeURIComponent('G6 Routenplaner – acces / Zugang') + '&body=' + encodeURIComponent(
+  `Salut ${name},\n\nacesta este linkul tău personal pentru G6 Routenplaner. Deschide-l în browserul mașinii (și pe telefon/calculator pentru configurare):\n${inviteLink(code)}\n\nCod de acces: ${code}\nTe rog să nu dai linkul mai departe.\n\n—\n\nHallo ${name},\n\ndein persönlicher Link zum G6 Routenplaner:\n${inviteLink(code)}\n\nZugangscode: ${code}\nBitte nicht weitergeben.`);
+async function activateAccess(code, quiet) {
+  code = String(code || '').trim().toUpperCase();
+  try {
+    const me = await whoAmI(code);
+    S.access = { code, name: me.name, admin: !!me.admin, state: '' }; save();
+    if (!quiet) toast((S.uiLang === 'en' ? 'Access activated: ' : 'Zugang aktiviert: ') + me.name);
+    ampRefresh(false); renderAccess(); return true;
+  } catch (e) { toast(e.code === 'blocked' ? 'Dieser Zugang ist gesperrt.' : 'Zugangscode ungültig: ' + e.message); return false; }
+}
+function renderAccess() {
+  const a = S.access || {}, el = $('#accessStatus'); if (!el) return;
+  el.innerHTML = a.code
+    ? `<b class="${a.state === 'blocked' ? 'bad' : 'ok'}">${a.state === 'blocked' ? 'Gesperrt' : 'Aktiv'}</b> · ${esc(a.name || '')}${a.admin ? ' (Admin)' : ''} · <span class="muted">${esc(a.code)}</span>`
+    : '<b class="warn">Kein Zugangscode</b> – Ampwhere-Daten, natürliche Stimme und Abgleich sind aus.';
+  $('#adminBox').classList.toggle('hidden', !a.admin);
+  if (a.admin) loadCodes();
+}
+async function loadCodes() {
+  try {
+    const list = await (await serverFetch('/admin/codes', { cache: 'no-store' })).json();
+    const d = t => t ? new Date(t).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }) : '–';
+    $('#codeTbl').innerHTML = '<tr><th>Name</th><th>Code</th><th>Angelegt</th><th>Zuletzt aktiv</th><th>Stunden</th><th>Status</th><th></th></tr>' + list.map(c => `<tr>
+      <td>${esc(c.name)}${c.admin ? ' <span class="muted">(Admin)</span>' : ''}</td><td><code>${esc(c.code)}</code></td><td>${d(c.created)}</td><td>${d(c.lastUsed)}</td><td>${c.hours || 0}</td>
+      <td>${c.active ? '<span class="ok">aktiv</span>' : '<span class="bad">gesperrt</span>'}</td>
+      <td style="white-space:nowrap"><button class="btn" data-cmail="${c.code}" data-cname="${esc(c.name)}">Per Mail</button> <button class="btn" data-ccopy="${c.code}">Link kopieren</button>
+      ${c.admin ? '' : `<button class="btn" data-cact="${c.code}" data-v="${c.active ? 0 : 1}">${c.active ? 'Sperren' : 'Entsperren'}</button> <button class="btn" data-cdel="${c.code}" data-cname="${esc(c.name)}">✕</button>`}</td></tr>`).join('');
+  } catch (e) { $('#codeTbl').innerHTML = `<tr><td class="bad">${esc(e.message)}</td></tr>`; }
+}
+$('#btnAccess').onclick = () => activateAccess($('#inAccess').value).then(ok => { if (ok) $('#inAccess').value = ''; });
+$('#btnNewTester').onclick = async () => {
+  const name = $('#inNewTester').value.trim(); if (!name) return toast('Bitte einen Namen eingeben');
+  try {
+    const c = await (await serverFetch('/admin/codes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }) })).json();
+    $('#inNewTester').value = '';
+    const box = $('#newInvite'); box.classList.remove('hidden');
+    box.innerHTML = `<div class="ok">Zugang für <b>${esc(c.name)}</b> angelegt: <code>${esc(c.code)}</code></div><div class="row mt"><a class="btn primary" href="${inviteMail(c.name, c.code)}">Einladung per Mail</a><button class="btn" data-ccopy="${c.code}">Link kopieren</button></div>`;
+    loadCodes();
+  } catch (e) { toast(e.message); }
+};
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-ccopy],[data-cmail],[data-cact],[data-cdel]'); if (!b) return;
+  if (b.dataset.ccopy) { try { await navigator.clipboard.writeText(inviteLink(b.dataset.ccopy)); toast('Einladungslink kopiert'); } catch { prompt('Link', inviteLink(b.dataset.ccopy)); } return; }
+  if (b.dataset.cmail) { location.href = inviteMail(b.dataset.cname, b.dataset.cmail); return; }
+  try {
+    if (b.dataset.cdel && !confirm(`Zugang von ${b.dataset.cname} endgültig löschen?`)) return;
+    await serverFetch('/admin/codes/' + (b.dataset.cact || b.dataset.cdel), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b.dataset.cdel ? { delete: true } : { active: b.dataset.v === '1' }) });
+    loadCodes();
+  } catch (er) { toast(er.message); }
+});
+// Einladungslink …#invite=CODE: Zugang übernehmen und den Code aus der Adresszeile nehmen
+(async () => {
+  const m = location.hash.match(/^#invite=([A-Za-z0-9-]{8,32})$/); if (!m) return;
+  history.replaceState(null, '', location.pathname + location.search);
+  await activateAccess(m[1]);
+})();
 function renderSync() {
   serverHealth().then(h => { const el = $('#serverStatus'); if (el) el.innerHTML = '<b>Server:</b> ' + esc(h); });
   $('#inSyncOn').checked = !!S.sync?.on;
@@ -546,7 +606,7 @@ async function ampRefresh(force) {
 }
 setTimeout(() => ampRefresh(false), 4000);   // beim Start (höchstens alle 12 h)
 function renderSettings() {
-  renderSync();
+  renderSync(); renderAccess();
   officialStatus().then(h => { const el = $('#officialStatus'); if (el) el.innerHTML = h; });
   $('#inKey').value = S.tomtomKey;
   $('#inWarnSpeed').checked = S.warn.speed; $('#inWarnSpeed').onchange = e => { S.warn.speed = e.target.checked; save(); };

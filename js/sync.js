@@ -1,7 +1,7 @@
 // Automatischer Abgleich der Einstellungen zwischen deinen Geräten (Mac, iPhone, Auto).
 // Ende-zu-Ende verschlüsselt: Der Server sieht nur einen Zufallsnamen und unlesbare Daten.
 import { S, save, onChange } from './store.js';
-import { serverUrl } from './server.js';
+import { serverUrl, serverFetch, hasAccess } from './server.js';
 
 export const SYNC_KEYS = ['tomtomKey', 'ocmKey', 'providers', 'customProviders', 'stationPrices', 'favorites', 'recent', 'plan', 'vehicle', 'warn',
   'ampAuto', 'currency', 'homePrice', 'homeCur', 'uiLang', 'navLang', 'voice', 'navMap', 'navView', 'useFactor', 'lossPct'];
@@ -33,7 +33,8 @@ export async function push(force = false) {
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, k, enc.encode(snap));
   const t = Date.now();
-  const r = await fetch(`${base}/sync/${name}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ t, iv: b64(iv), ct: b64(ct) }) });
+  if (!hasAccess()) { syncState.status = 'kein Zugangscode'; return; }
+  const r = await serverFetch(`/sync/${name}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ t, iv: b64(iv), ct: b64(ct) }) });
   if (!r.ok) { syncState.status = 'Speichern fehlgeschlagen (' + r.status + ')'; return; }
   lastSent = snap; S.sync.t = t; applying = true; save(); applying = false;
   syncState.status = 'abgeglichen'; syncState.at = t;
@@ -43,7 +44,8 @@ export async function pull() {
   if (!S.sync?.on || !S.sync.id) return false;
   const base = await serverUrl(); if (!base) { syncState.status = 'Server noch nicht eingerichtet'; return false; }
   const { name, k } = await keys();
-  const r = await fetch(`${base}/sync/${name}`, { cache: 'no-store' });
+  if (!hasAccess()) { syncState.status = 'kein Zugangscode'; return false; }
+  const r = await serverFetch(`/sync/${name}`, { cache: 'no-store' });
   if (r.status === 404) { await push(true); return false; }
   if (!r.ok) { syncState.status = 'Laden fehlgeschlagen (' + r.status + ')'; return false; }
   const j = await r.json();

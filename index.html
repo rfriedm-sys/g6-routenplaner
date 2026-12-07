@@ -260,6 +260,18 @@
     <div class="row mt"><label class="check"><input id="inUseFactor" type="checkbox"> Persönlichen Faktor aus „Mein Verbrauch“ verwenden</label><button id="btnVehReset" class="btn">Auf Startwerte zurücksetzen</button></div>
   </section>
   <section class="card">
+    <h2>Zugang</h2>
+    <p class="small muted">Live-Preise und Belegung von Ampwhere, die natürliche Stimme und der Abgleich zwischen deinen Geräten laufen über einen privaten Server und brauchen einen persönlichen Zugangscode. Er kommt mit deinem Einladungslink.</p>
+    <div id="accessStatus"></div>
+    <div class="row mt"><input id="inAccess" placeholder="Zugangscode, z. B. 7KQF-M3XT-9PRA" autocomplete="off" autocapitalize="characters" style="max-width:260px"><button id="btnAccess" class="btn">Aktivieren</button></div>
+    <div id="adminBox" class="hidden mt">
+      <h3>Tester verwalten</h3>
+      <div class="row"><input id="inNewTester" placeholder="Name des Testers" style="max-width:260px"><button id="btnNewTester" class="btn primary">+ Tester einladen</button></div>
+      <div id="newInvite" class="mt hidden"></div>
+      <div style="overflow-x:auto" class="mt"><table class="tbl" id="codeTbl"></table></div>
+    </div>
+  </section>
+  <section class="card">
     <h2>Eigener Server und Abgleich</h2>
     <p class="small muted">Dein privater Server (Cloudflare) liefert Live-Belegung und Preise von Ampwhere (Rumänien, Bulgarien, Griechenland, Ungarn, Moldau, Serbien) und gleicht deine Einstellungen zwischen Mac, iPhone und Auto ab – verschlüsselt, der Server kann sie nicht lesen.</p>
     <div id="serverStatus" class="small"></div>

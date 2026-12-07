@@ -226,7 +226,32 @@ const EN = {
 "aus": "off",
 "abgeglichen": "synced",
 "Natürliche Stimme aktiv.": "Natural voice active.",
-"Wohin?": "Where to?"
+"Wohin?": "Where to?",
+"Zugang": "Access",
+"Live-Preise und Belegung von Ampwhere, die natürliche Stimme und der Abgleich zwischen deinen Geräten laufen über einen privaten Server und brauchen einen persönlichen Zugangscode. Er kommt mit deinem Einladungslink.": "Live prices and availability from Ampwhere, the natural voice and sync between your devices run via a private server and need a personal access code. It comes with your invitation link.",
+"Zugangscode, z. B. 7KQF-M3XT-9PRA": "Access code, e.g. 7KQF-M3XT-9PRA",
+"Aktivieren": "Activate",
+"Tester verwalten": "Manage testers",
+"Name des Testers": "Tester's name",
+"+ Tester einladen": "+ Invite tester",
+"Kein Zugangscode": "No access code",
+"– Ampwhere-Daten, natürliche Stimme und Abgleich sind aus.": "– Ampwhere data, natural voice and sync are off.",
+"Aktiv": "Active",
+"Gesperrt": "Blocked",
+"Einstellungen übernehmen?": "Apply settings?",
+"Die bisherigen Einstellungen in diesem Browser werden ersetzt. Fahrten und Ladevorgänge bleiben.": "The current settings in this browser will be replaced. Trips and charging sessions are kept.",
+"Name": "Name",
+"Code": "Code",
+"Angelegt": "Created",
+"Zuletzt aktiv": "Last active",
+"Stunden": "Hours",
+"Status": "Status",
+"aktiv": "active",
+"gesperrt": "blocked",
+"Sperren": "Block",
+"Entsperren": "Unblock",
+"Link kopieren": "Copy link",
+"Einladung per Mail": "Invite by email"
 };
 const PATTERNS = [[new RegExp("^\u2605 Adressbuch \\((\\d+)\\)$"), "\u2605 Address book ($1)"],[new RegExp("^\ud83d\udd58 Zuletzt \\((\\d+)\\)$"), "\ud83d\udd58 Recent ($1)"],[new RegExp("^Start mit (\\d+) %$"), "Start with $1 %"],[new RegExp("^Ankunft mit ca\\. (\\d+) %$"), "Arrival with approx. $1 %"],[new RegExp("^(\\d+) von (\\d+) frei$"), "$1 of $2 free"],[new RegExp("^Fertig: (\\d+) Lader entlang"), "Done: $1 chargers along"]];
 

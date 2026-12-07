@@ -1,6 +1,6 @@
 // Ampwhere (mit Erlaubnis, nicht kommerziell): Stationen, Preise je Ladepunkt und Live-Belegung
 // für RO, BG, GR, HU, MD, RS – über den eigenen Server geladen (Ampwhere wünscht keinen Direktzugriff aus der App).
-import { serverUrl } from './server.js';
+import { serverUrl, serverFetch, hasAccess } from './server.js';
 import { dist } from './tomtom.js';
 
 const BOX = { ro: [43.6, 20.2, 48.3, 29.8], bg: [41.2, 22.3, 44.3, 28.7], gr: [34.7, 19.3, 41.8, 29.7], hu: [45.7, 16.1, 48.6, 22.9], md: [45.4, 26.6, 48.5, 30.2], rs: [42.2, 18.8, 46.2, 23.1] };
@@ -13,8 +13,8 @@ async function load(cc, maxAge = TTL) {
   const c = cache[cc];
   if (c && Date.now() - c.t < maxAge) return c;
   if (c?.pending) return c.pending;
-  const base = await serverUrl(); if (!base) return { list: [] };
-  const pending = fetch(`${base}/amp/${cc}`, { cache: 'no-store' }).then(r => { if (!r.ok) throw new Error('Ampwhere HTTP ' + r.status); return r.json(); }).then(j => {
+  const base = await serverUrl(); if (!base || !hasAccess()) return { list: [] };
+  const pending = serverFetch(`/amp/${cc}`, { cache: 'no-store' }).then(r => { if (!r.ok) throw new Error('Ampwhere HTTP ' + r.status); return r.json(); }).then(j => {
     const prov = j.providers_data || {};
     const v = { t: Date.now(), list: (j.data || []).map(l => norm(l, prov)).filter(Boolean) };
     cache[cc] = v; return v;

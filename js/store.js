@@ -61,6 +61,7 @@ export const DEFAULTS = {
   warn: { speed: true, speedTol: 5, radar: false, radarCountries: ['RO', 'BG'], preheat: true },
   customProviders: [],
   sync: { id: '', on: false, t: 0 },
+  access: { code: '', name: '', admin: false },   // persönlicher Zugangscode für den eigenen Server
   ampAuto: true,   // Anbieter-Tarife täglich aus Ampwhere übernehmen
   ampAt: 0,   // Abgleich zwischen Geräten (verschlüsselt über eigenen Server)
   serverUrl: '',                        // leer = automatisch aus data/worker.json
