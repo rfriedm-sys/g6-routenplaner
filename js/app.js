@@ -13,8 +13,9 @@ import { serverHealth, serverFetch, whoAmI, serverUrl } from './server.js';
 import { VOICES, speakNatural, voiceState } from './voice.js';
 import { applyLang } from './i18n.js';
 
-export const VERSION = '0.13.10';
+export const VERSION = '0.14';
 const NEWS = [
+  ['0.14', ['Parken am Ziel: öffentliche Parkplätze, Parkhäuser und Tiefgaragen aus OpenStreetMap – sortiert nach Fußweg, mit Gebühr, Plätzen, Öffnungszeiten und Höhe', 'Filter: Parkhaus/Tiefgarage, kostenlos, mit Ladesäule (Belegung live aus Ampwhere)', '„Hinfahren“ macht den Parkplatz zum Ziel; unter Planen „P Parken“, in der Navigation der P-Knopf', 'In der Navigation erscheinen 3 km vor dem Ziel automatisch P-Symbole auf der Karte']],
   ['0.13.9', ['Ladeplanung: Wer mit wenig Akku losfährt, bekommt einen starken Lader gleich am Anfang (z. B. 300 kW in der Stadt) statt eines schwachen 50-kW-Laders weiter hinten']],
   ['0.13.8', ['Schmale Fenster (XPENG 1/3 und 2/3, Handy): Menü als eigene Zeile, keine abgeschnittenen Tabs, Einstellungen passen in die Breite', 'Ziel-Ansagen: „In 300 Metern erreichen Sie Ihr Ziel“, Ankunft nur noch einmal angesagt', 'Texte auf dem Navi-Bildschirm in der App-Sprache (Ansagen weiter in der Ansage-Sprache)', 'Schnellere Route: Countdown nur, wenn automatisches Übernehmen an ist']],
   ['0.13.7', ['Schnelllader „Hier“ während der Navigation: sortiert nach Fahrweg plus Umweg entlang der Route – Lader vor dir an der Strecke oben, Lader hinter dir unten mit Hinweis und Umweg', 'Ohne Navigation, aber in Fahrt: Kennzeichnung „in Fahrtrichtung“ / „hinter dir“', 'Ankunftsakku am Lader mit dem echten Fahrweg gerechnet']],
@@ -273,6 +274,47 @@ $$('[data-clear]').forEach(b => b.onclick = () => { if (b.dataset.clear === 'inS
 $('#btnVia').onclick = () => addVia();
 $('#btnSwap').onclick = () => { const s = app.start, d = app.dest; setStart(d); app.dest = s; $('#inDest').value = s?.name || ''; drawMarkers(); };
 $('#btnBook').onclick = openBook;
+
+// ---------------- Parken am Ziel ----------------
+const park = { list: [], filter: 'all', center: null, inNav: false };
+export async function openParking(inNav = false) {
+  const c = inNav ? (nav.dest || app.dest) : app.dest;
+  if (!c) return toast(tl('Erst ein Ziel wählen.', 'Choose a destination first.'));
+  park.center = app.parkFor?.dest && app.dest?.parking ? app.parkFor.dest : c; park.inNav = inNav;
+  $('#parkTitle').textContent = tl('Parken am Ziel', 'Parking at destination');
+  $('#parkFor').textContent = tl('Ziel: ', 'Destination: ') + (park.center.name || '').split(',')[0];
+  $('#parkModal').classList.remove('hidden');
+  await loadParking();
+}
+async function loadParking() {
+  $('#parkList').innerHTML = `<div class="small muted">${tl('Suche Parkplätze …', 'Searching parking …')}</div>`;
+  try {
+    const P = await import('./parking.js');
+    park.list = await P.attachCharging(await P.parkingNear(park.center, +$('#parkRadius').value));
+    renderParking();
+    if (nav.active || park.inNav) { nav.parkList = park.list; nav.drawRoute?.(); }
+  } catch (e) { $('#parkList').innerHTML = `<div class="bad small">${esc(e.message)}</div>`; }
+}
+async function renderParking() {
+  const P = await import('./parking.js'), f = park.filter;
+  const ls = park.list.filter(x => f === 'all' || (f === 'house' && (x.type === 'house' || x.type === 'under')) || (f === 'free' && x.fee === false) || (f === 'charge' && x.charging)).slice(0, 30);
+  $('#parkList').innerHTML = ls.map((x, i) => `<div class="item"><span class="ppin ${x.type}">P</span><div><b>${esc(x.name)}</b>
+    <div class="small">${P.typeName(x.type)} · ${x.fee === true ? tl('kostenpflichtig', 'paid') : x.fee === false ? tl('kostenlos', 'free') : tl('Gebühr unbekannt', 'fee unknown')}${x.capacity ? ` · ${x.capacity} ${tl('Plätze', 'spaces')}` : ''} · <b>${x.walkMin} min</b> ${tl('zu Fuß', 'walk')} (${x.walkM} m)</div>
+    <div class="small muted">${x.hours ? esc(x.hours) : ''}${x.maxheight ? ` · ${tl('max. Höhe', 'max height')} ${esc(x.maxheight)} m` : ''}${x.charging ? ` · <span class="ok">⚡ ${tl('Ladesäule', 'charger')}${x.total ? ` ${x.free}/${x.total} ${tl('frei', 'free')}` : ''}</span>` : ''}</div></div>
+    <button class="btn primary" data-park="${i}">${tl('Hinfahren', 'Go')}</button></div>`).join('') || `<div class="small muted">${tl('Keine passenden Parkplätze gefunden. Umkreis vergrößern?', 'No matching parking found. Increase the radius?')}</div>`;
+  $$('#parkList [data-park]').forEach(b => b.onclick = async () => {
+    const x = ls[+b.dataset.park], target = { name: `P ${x.name}`, lat: x.lat, lon: x.lon, addr: `${P.typeName(x.type)} · ${x.walkMin} min ${tl('zu Fuß zum Ziel', 'walk to destination')}`, parking: true };
+    app.parkFor = { dest: park.center, walkMin: x.walkMin };
+    $('#parkModal').classList.add('hidden');
+    if (park.inNav && nav.active) { try { await app.quickGo(target); } catch (e) { toast(e.message); } }
+    else { setDest(target); toast(tl(`Ziel ist jetzt der Parkplatz – ${x.walkMin} min zu Fuß zum eigentlichen Ziel.`, `Destination is now the car park – ${x.walkMin} min walk.`)); }
+  });
+}
+$('#btnPark').onclick = () => openParking(false);
+$('#btnNavPark').onclick = () => openParking(true);
+$('#parkClose').onclick = () => $('#parkModal').classList.add('hidden');
+$('#parkRadius').onchange = () => loadParking();
+$$('#parkFilter [data-pf]').forEach(b => b.onclick = () => { park.filter = b.dataset.pf; $$('#parkFilter [data-pf]').forEach(x => x.classList.toggle('on', x === b)); renderParking(); });
 // Kurzfassung der eingeklappten Optionen „Route und Laden“
 export function renderOptSum() {
   const P = S.plan, en = S.uiLang === 'en';
@@ -917,7 +959,7 @@ export const nav = new Nav(app);
 // Schnellstart aus „Unterwegs“: Ziel antippen → ab aktuellem Standort planen → Navigation starten
 app.quickGo = async f => {
   setStart(null); app.vias = (f.vias || []).filter(Boolean); renderVias();
-  setDest({ name: f.name, lat: f.lat, lon: f.lon, addr: f.addr });
+  setDest({ name: f.name, lat: f.lat, lon: f.lon, addr: f.addr, ...(f.parking ? { parking: true } : {}) });
   app.routes = []; app.plans = [];
   await plan();
   if (!app.plans[app.sel]) {

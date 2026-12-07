@@ -116,7 +116,7 @@ export class Nav {
     clearInterval(this.t4); this.t4 = setInterval(() => this.updateCountry(), 180000);
     this.updateCountry(); this.loadCams();
     if (this.map) this.drawRoute();
-    this.arrivedDest = false; this.saveResume();
+    this.arrivedDest = false; this.parkTried = false; this.parkList = null; this.saveResume();
     clearTimeout(this.socT); this.socT = setTimeout(() => this.askSoc(), 90000);
     this.say(p.stops.length ? L(`Navigation gestartet. Erster Ladestopp: ${p.stops[0].c.name}.`, `Navigation started. First charging stop: ${p.stops[0].c.name}.`) : L('Navigation gestartet.', 'Navigation started.'));
     this.render(); this.center();
@@ -155,8 +155,14 @@ export class Nav {
     this.stops.forEach((s, i) => this.map.addMarker(s.c.lat, s.c.lon, `<div class="pin" style="background:${s.c.prov.color}">${i + 1}</div>`, 30, `<b>${esc(s.c.name)}</b><br>${Math.round(s.c.maxKW)} kW`));
     if (this.radarAllowed()) (this.cams || []).filter(c => c.on).forEach(c => this.map.addMarker(c.lat, c.lon, '<div class="pin" style="background:#c33;width:24px;height:24px;font-size:12px">📷</div>', 24));
     if (this.dest) this.map.addMarker(this.dest.lat, this.dest.lon, '<div class="pin" style="background:#222">🏁</div>', 30);
-    this.drawChargers(); this.drawRange();
+    this.drawChargers(); this.drawRange(); this.drawParking();
     if (this.gps) this.map.setMe(this.gps.lat, this.gps.lon, this.heading);
+  }
+  // Parkplätze ums Ziel (sobald geladen: auf Wunsch oder automatisch 3 km vor dem Ziel)
+  drawParking() {
+    for (const x of (this.parkList || []).slice(0, 25)) {
+      this.map.addMarker(x.lat, x.lon, `<div class="ppin ${x.type}">P</div>`, 1, `<b>${esc(x.name)}</b><br>${x.fee === true ? (S.uiLang === 'en' ? 'paid' : 'kostenpflichtig') : x.fee === false ? (S.uiLang === 'en' ? 'free' : 'kostenlos') : ''}${x.capacity ? ' · ' + x.capacity + (S.uiLang === 'en' ? ' spaces' : ' Plätze') : ''} · ${x.walkMin} min ${S.uiLang === 'en' ? 'walk' : 'zu Fuß'}`);
+    }
   }
   // Schnelllader entlang der nächsten 80 km mit freien Punkten und Ampelfarbe
   drawChargers() {
@@ -305,6 +311,11 @@ export class Nav {
     if (!this.arrivedDest && this.dest && this.cumd && this.cumd[this.cumd.length - 1] - this.offM < 60 && TT.dist(this.gps, this.dest) < 120) {
       this.arrivedDest = true; clearResume();
       this.say(L('Sie haben Ihr Ziel erreicht.', 'You have arrived at your destination.'));
+    }
+    // 3 km vor dem Ziel: Parkplätze ums Ziel holen und auf der Karte zeigen
+    if (!this.parkTried && this.dest && this.cumd && this.cumd[this.cumd.length - 1] - this.offM < 3000 && !this.dest.parking) {
+      this.parkTried = true;
+      import('./parking.js').then(P => P.parkingNear(this.dest, 700)).then(l => { this.parkList = l; if (this.active) this.drawRoute(); }).catch(() => {});
     }
     this.checkSpeed(); this.checkCams(); this.checkPreheat();
     // Ansagen

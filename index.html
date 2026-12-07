@@ -50,6 +50,7 @@
           <button id="btnWork" class="btn">Arbeit</button>
           <button id="btnBook" class="btn">Adressbuch</button>
           <button id="btnVia" class="btn">+ Zwischenziel</button>
+          <button id="btnPark" class="btn" title="Parkplätze am Ziel">P Parken</button>
           <button id="btnSwap" class="btn icon" title="Start und Ziel tauschen" aria-label="Start und Ziel tauschen">⇄</button>
         </div>
       </div>
@@ -141,6 +142,7 @@
         <button id="btnViewCycle" class="fab" title="Ansicht: Fahrtrichtung / Norden / Gesamt">⬆</button>
         <button id="btnRecenter" class="fab primary hidden" title="Zentrieren">◎</button>
         <button id="btnNearJump" class="fab" title="Schnelllader in der Nähe">⚡</button>
+        <button id="btnNavPark" class="fab" title="Parken am Ziel"><b>P</b></button>
       </div>
     </div>
     <div class="navSide">
@@ -337,6 +339,18 @@
     <div id="abList" class="list mt"></div>
     <h2 class="up mt">Zuletzt angefahren</h2>
     <div id="abRecent" class="list"></div>
+  </div>
+</div>
+<div id="parkModal" class="modal hidden">
+  <div class="modalBox">
+    <div class="row"><h2 class="grow" style="margin:0" id="parkTitle">Parken am Ziel</h2><button class="btn" id="parkClose">Schließen</button></div>
+    <div class="small muted" id="parkFor"></div>
+    <div class="pills row mt" id="parkFilter">
+      <button data-pf="all" class="on">Alle</button><button data-pf="house">Parkhaus / Tiefgarage</button><button data-pf="free">Kostenlos</button><button data-pf="charge">Mit Ladesäule</button>
+    </div>
+    <div class="row mt"><label class="small" style="margin:0">Umkreis</label><select id="parkRadius" style="max-width:140px"><option value="500">500 m</option><option value="1000" selected>1 km</option><option value="2000">2 km</option></select></div>
+    <div id="parkList" class="list mt"></div>
+    <div class="small muted mt">Daten: OpenStreetMap. Freie Plätze werden dort nicht gemeldet – nur Ladesäulen haben Live-Belegung (Ampwhere).</div>
   </div>
 </div>
 <div id="toast" class="toast hidden"></div>

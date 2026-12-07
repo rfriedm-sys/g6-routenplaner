@@ -147,7 +147,7 @@ export const searchStats = { along: 0, near: 0, calls: 0, errors: [] };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 // Zwischenspeicher (10 min) für Suchabfragen: gleiche Abschnitte bei Alternativrouten und Neuplanung kosten nichts
 const memo = new Map();
-async function cachedJSON(url, opts, name) {
+export async function cachedJSON(url, opts, name) {
   const key = url + '|' + (opts?.body || '');
   const hit = memo.get(key);
   if (hit && Date.now() - hit.t < 600000) return hit.p;

@@ -1,0 +1,47 @@
+// Parken am Ziel: öffentliche Parkplätze, Parkhäuser und Tiefgaragen aus OpenStreetMap (Overpass, kostenlos)
+import { S } from './store.js';
+import { dist, cachedJSON } from './tomtom.js';
+
+const TYPE = { 'multi-storey': 'house', underground: 'under', rooftop: 'house', surface: 'lot', street_side: 'street', lane: 'street' };
+const NAME = { house: ['Parkhaus', 'Car park'], under: ['Tiefgarage', 'Underground'], lot: ['Parkplatz', 'Car park'], street: ['Straßenrand', 'Street'] };
+export const typeName = t => NAME[t]?.[S.uiLang === 'en' ? 1 : 0] || t;
+
+/** Parkplätze um p (Radius in m), sortiert nach Fußweg. Private und Kundenparkplätze werden ausgelassen. */
+export async function parkingNear(p, radius = 1000) {
+  const q = `[out:json][timeout:20];nwr["amenity"="parking"](around:${radius},${p.lat.toFixed(5)},${p.lon.toFixed(5)});out center tags 150;`;
+  const j = await cachedJSON('https://overpass-api.de/api/interpreter', { method: 'POST', body: 'data=' + encodeURIComponent(q) }, 'Overpass (Parken)');
+  const out = [];
+  for (const e of j.elements || []) {
+    const tg = e.tags || {}, lat = e.lat ?? e.center?.lat, lon = e.lon ?? e.center?.lon;
+    if (lat == null) continue;
+    if (/^(private|no|customers|delivery|residents|permit)$/.test(tg.access || '')) continue;
+    const type = TYPE[tg.parking] || 'lot';
+    const cap = parseInt(tg.capacity, 10);
+    if (type === 'lot' && cap > 0 && cap < 5) continue;          // Mini-Flächen weglassen
+    const air = dist(p, { lat, lon });
+    out.push({
+      id: e.type + e.id, lat, lon, type, name: tg.name || tg.operator || typeName(type),
+      fee: tg.fee === 'yes' ? true : tg.fee === 'no' ? false : null,
+      capacity: cap > 0 ? cap : null, hours: tg.opening_hours || null, maxheight: tg.maxheight || null,
+      charging: parseInt(tg['capacity:charging'], 10) > 0, operator: tg.operator || null,
+      walkM: Math.round(air * 1.25), walkMin: Math.max(1, Math.round(air * 1.25 / 80)),
+    });
+  }
+  // gleiche Anlage doppelt (Fläche + Eingang): nur die nähere behalten
+  const res = [];
+  for (const x of out.sort((a, b) => a.walkM - b.walkM)) if (!res.some(y => dist(x, y) < 40 && y.type === x.type)) res.push(x);
+  return res;
+}
+/** Ladesäulen aus Ampwhere an Parkplätze hängen (≤ 80 m) */
+export async function attachCharging(list) {
+  try {
+    const A = await import('./ampwhere.js');
+    if (!list.length) return list;
+    const c = list[0], chs = await A.ampNear(c, 2, 0);
+    for (const x of list) {
+      const near = chs.filter(ch => dist(ch, x) < 80);
+      if (near.length) { x.charging = true; x.chargers = near; x.free = near.reduce((a, ch) => a + (ch.avail?.known ? ch.avail.avail : 0), 0); x.total = near.reduce((a, ch) => a + (ch.avail?.total || 0), 0); }
+    }
+  } catch {}
+  return list;
+}
