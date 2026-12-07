@@ -8,11 +8,11 @@ import { officialStatus } from './official.js';
 import { makeLink, checkImport } from './transfer.js';
 import { hasLive, liveAvail } from './ampwhere.js';
 import { startSync, push as syncPush, pull as syncPull, newSyncId, syncState } from './sync.js';
-import { serverHealth, serverFetch, whoAmI } from './server.js';
+import { serverHealth, serverFetch, whoAmI, serverUrl } from './server.js';
 import { VOICES, speakNatural, voiceState } from './voice.js';
 import { applyLang } from './i18n.js';
 
-export const VERSION = '0.10';
+export const VERSION = '0.10.1';
 const NEWS = [
   ['0.10', ['Persönliche Zugangscodes: Ampwhere-Daten, natürliche Stimme und Abgleich nur noch mit gültigem Code. Tester per Einladungslink, einzeln sperrbar (Einstellungen → Zugang)']],
   ['0.9.4', ['Oberfläche auf Deutsch oder Englisch: Knopf DE/EN oben neben „OBD“ oder unter Einstellungen', '„Navigation starten“ steht jetzt in „Planen“ direkt neben „Routen berechnen“']],
@@ -547,6 +547,7 @@ function renderAccess() {
     ? `<b class="${a.state === 'blocked' ? 'bad' : 'ok'}">${a.state === 'blocked' ? 'Gesperrt' : 'Aktiv'}</b> · ${esc(a.name || '')}${a.admin ? ' (Admin)' : ''} · <span class="muted">${esc(a.code)}</span>`
     : '<b class="warn">Kein Zugangscode</b> – Ampwhere-Daten, natürliche Stimme und Abgleich sind aus.';
   $('#adminBox').classList.toggle('hidden', !a.admin);
+  $('#bootBox').classList.toggle('hidden', !!a.code);
   if (a.admin) loadCodes();
 }
 async function loadCodes() {
@@ -560,6 +561,16 @@ async function loadCodes() {
       ${c.admin ? '' : `<button class="btn" data-cact="${c.code}" data-v="${c.active ? 0 : 1}">${c.active ? 'Sperren' : 'Entsperren'}</button> <button class="btn" data-cdel="${c.code}" data-cname="${esc(c.name)}">✕</button>`}</td></tr>`).join('');
   } catch (e) { $('#codeTbl').innerHTML = `<tr><td class="bad">${esc(e.message)}</td></tr>`; }
 }
+$('#btnBootstrap').onclick = async () => {
+  try {
+    const base = await serverUrl();
+    const r = await fetch(base + '/admin/bootstrap', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Robin' }) });
+    const j = await r.json();
+    if (!r.ok) return toast(r.status === 409 ? 'Es gibt schon einen Admin-Zugang. Bitte den Code dieses Zugangs eintragen.' : (j.error || 'Fehler'));
+    await activateAccess(j.code);
+    toast('Admin-Zugang eingerichtet. Für deine anderen Geräte: unten bei deinem Namen „Per Mail“.');
+  } catch (e) { toast(e.message); }
+};
 $('#btnAccess').onclick = () => activateAccess($('#inAccess').value).then(ok => { if (ok) $('#inAccess').value = ''; });
 $('#btnNewTester').onclick = async () => {
   const name = $('#inNewTester').value.trim(); if (!name) return toast('Bitte einen Namen eingeben');
