@@ -13,8 +13,9 @@ import { serverHealth, serverFetch, whoAmI, serverUrl } from './server.js';
 import { VOICES, speakNatural, voiceState } from './voice.js';
 import { applyLang } from './i18n.js';
 
-export const VERSION = '0.13.8';
+export const VERSION = '0.13.9';
 const NEWS = [
+  ['0.13.9', ['Ladeplanung: Wer mit wenig Akku losfährt, bekommt einen starken Lader gleich am Anfang (z. B. 300 kW in der Stadt) statt eines schwachen 50-kW-Laders weiter hinten']],
   ['0.13.8', ['Schmale Fenster (XPENG 1/3 und 2/3, Handy): Menü als eigene Zeile, keine abgeschnittenen Tabs, Einstellungen passen in die Breite', 'Ziel-Ansagen: „In 300 Metern erreichen Sie Ihr Ziel“, Ankunft nur noch einmal angesagt', 'Texte auf dem Navi-Bildschirm in der App-Sprache (Ansagen weiter in der Ansage-Sprache)', 'Schnellere Route: Countdown nur, wenn automatisches Übernehmen an ist']],
   ['0.13.7', ['Schnelllader „Hier“ während der Navigation: sortiert nach Fahrweg plus Umweg entlang der Route – Lader vor dir an der Strecke oben, Lader hinter dir unten mit Hinweis und Umweg', 'Ohne Navigation, aber in Fahrt: Kennzeichnung „in Fahrtrichtung“ / „hinter dir“', 'Ankunftsakku am Lader mit dem echten Fahrweg gerechnet']],
   ['0.13.6', ['Schnelllader in der Nähe / am Ziel: zuerst Ampwhere (mit Live-Belegung), Open Charge Map und offizielle Daten – TomTom nur noch, wo diese nicht reichen']],

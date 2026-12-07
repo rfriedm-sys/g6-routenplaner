@@ -205,6 +205,13 @@ export function planStops(rt, cum, chargers, ctx) {
       .filter(x => arrPct(x.c) >= 4).sort((a, b) => b.s - a.s);
     let r = ranked(P.minKW);
     if (r.length && arrPct(r[0].c) < P.reserve) warnings.push(`${r[0].c.name}: Ankunft mit ca. ${Math.round(arrPct(r[0].c))} % – knapp unter deiner Reserve von ${P.reserve} %, dafür der bessere Lader.`);
+    // Kein starker Lader im üblichen Fenster: erst starke Lader auch in den ersten 15 km nehmen (z. B. in der eigenen Stadt
+    // beim Losfahren mit wenig Akku) – 300 kW gleich am Anfang ist schneller als 50 kW später.
+    if (!r.length) {
+      const early = usable.filter(c => c.offM > posM + (stops.length ? 5000 : 0) && c.offM <= softReachM);
+      r = ranked(P.minKW, early);
+      if (r.length && r[0].c.offM <= posM + 15000) warnings.push(`${r[0].c.name}: gleich zu Beginn laden – weiter hinten ist in Reichweite kein Lader ab ${P.minKW} kW.`);
+    }
     if (!r.length) { r = ranked(50); if (r.length) warnings.push(`Abschnitt ab km ${Math.round(posM / 1000)}: kein Lader ab ${P.minKW} kW in Reichweite – nehme schwächeren.`); }
     if (!r.length && posM === 0) {
       // ganz am Anfang: auch Lader in den ersten 15 km (z. B. noch in der Stadt laden)
