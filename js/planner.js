@@ -3,7 +3,7 @@
 import { S, providerOf, tariffOf, personalFactor, toDisplay, toEUR, priceFor, isAC } from './store.js';
 import { officialAlong, attachOfficial } from './official.js';
 import { ampAlong, attachAmp, hasLive, liveAvail, ampCovers } from './ampwhere.js';
-import { searchBlocked, chargersAlong, chargersBySampling, chargersOCM, mergeSources, searchLog, searchStats, availability, route as calcRoute, dist, consumptionAt } from './tomtom.js';
+import { hasOCM, searchBlocked, chargersAlong, chargersBySampling, chargersOCM, mergeSources, searchLog, searchStats, availability, route as calcRoute, dist, consumptionAt } from './tomtom.js';
 
 export function curveKW(soc) {
   const c = S.vehicle.curve;
@@ -73,8 +73,11 @@ export async function loadChargers(rt, cum, minKW) {
   //    Liegt die ganze Strecke in Ländern mit Ampwhere (RO, BG, GR, HU, MD, RS), reicht Ampwhere + Open Charge Map:
   //    das spart TomTom-Kontingent und mehrere Sekunden.
   const ampOnly = ampCovers(rt.points);
+  // TomTom-Suche ist knapp (2.500 Abfragen im Monat frei): mit Open-Charge-Map-Schlüssel zuerst OCM,
+  // TomTom nur noch für die Lücken (siehe 2).
+  const ocmFirst = hasOCM();
   const [tt, ocm] = await Promise.all([
-    ampOnly ? [] : Promise.allSettled(segs.map(([a, b]) => chargersAlong(rt.points.slice(a, b + 1), opt))).then(settle),
+    ampOnly || ocmFirst ? [] : Promise.allSettled(segs.map(([a, b]) => chargersAlong(rt.points.slice(a, b + 1), opt))).then(settle),
     Promise.allSettled(segs.map(([a, b]) => chargersOCM(rt.points.slice(a, b + 1), opt))).then(settle),
   ]);
   let list = mergeSources(dedupe(tt), ocm);
@@ -103,6 +106,7 @@ export async function loadChargers(rt, cum, minKW) {
   // 2) Lücken schließen: wo zwischen zwei brauchbaren Ladern (≥ 50 kW) mehr als 40 km nichts ist,
   //    dort zusätzlich per Umkreissuche suchen (TomTom liefert je Abfrage nur 20 Treffer)
   if (rt.source === 'TomTom' && !ampOnly && !searchBlocked()) {
+    const useAlong = ocmFirst;   // Lücke per Streckensuche: 1 Abfrage je Lücke statt vieler Umkreissuchen
     const endM = cum.d[cum.d.length - 1];
     const good = list.filter(c => c.maxKW >= 50 || c.maxKW === 0).map(c => c.offM).sort((x, y) => x - y);
     const marks = [0, ...good, endM], gaps = [];
@@ -111,7 +115,9 @@ export async function loadChargers(rt, cum, minKW) {
     const extras = await Promise.all(gaps.slice(0, 8).map(async ([g0, g1]) => {
       const i0 = cum.d.findIndex(d => d >= g0), i1 = Math.max(i0 + 1, cum.d.findIndex(d => d >= g1));
       try {
-        const extra = await chargersBySampling(rt.points.slice(i0, (i1 < 0 ? rt.points.length : i1) + 1), { minKW, maxDetourKm: Math.max(S.plan.maxDetourKm, 3) });
+        const seg = rt.points.slice(i0, (i1 < 0 ? rt.points.length : i1) + 1);
+        const extra = useAlong ? await chargersAlong(seg, { minKW, highKW: minKW, maxDetourKm: Math.max(S.plan.maxDetourKm, 3) })
+          : await chargersBySampling(seg, { minKW, maxDetourKm: Math.max(S.plan.maxDetourKm, 3) });
         extra.forEach(place);
         await attachOfficial(extra).catch(() => {}); await attachAmp(extra).catch(() => {});
         return extra;

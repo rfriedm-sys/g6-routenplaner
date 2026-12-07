@@ -26,10 +26,23 @@ async function getJSON(url, opts, name) {
 const ll = p => `${p.lat.toFixed(6)},${p.lon.toFixed(6)}`;
 
 // ---------- Suche ----------
-export async function search(q, near) {
+async function photonSearch(q, near) {
+  const u = `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=7&lang=de${near ? `&lat=${near.lat}&lon=${near.lon}` : ''}`;
+  const j = await getJSON(u, {}, 'Photon');
+  return j.features.map(f => {
+    const p = f.properties;
+    return { name: [p.name, p.street && (p.street + (p.housenumber ? ' ' + p.housenumber : '')), p.postcode, p.city, p.country].filter(Boolean).join(', '), lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0] };
+  });
+}
+export async function search(q, near, allowTomTom = true) {
   if (!q || q.length < 2) return [];
-  // TomTom zuerst; ist das Such-Kontingent aufgebraucht (403) oder TomTom nicht erreichbar → Photon (OpenStreetMap)
-  if (hasKey() && !searchBlocked()) {
+  // Zuerst Photon (OpenStreetMap, kostenlos) – die TomTom-Suche hat nur 2.500 freie Abfragen im Monat.
+  // TomTom nur, wenn Photon nichts findet (z. B. Firmen, die nicht in OpenStreetMap stehen).
+  try {
+    const r = await photonSearch(q, near);
+    if (r.length) return r;
+  } catch (e) { console.warn('Photon', e.message); }
+  if (allowTomTom && hasKey() && !searchBlocked()) {
     try {
       const u = new URL(`${TT}/search/2/search/${encodeURIComponent(q)}.json`);
       u.search = new URLSearchParams({ key: S.tomtomKey, typeahead: 'true', limit: '7', language: 'de-DE', ...(near ? { lat: near.lat, lon: near.lon } : {}) });
@@ -40,14 +53,15 @@ export async function search(q, near) {
       }));
     } catch (e) { if (/: 403 .*credit/i.test(e.message)) blockSearch(); console.warn('TomTom Suche → Photon', e.message); }
   }
-  const u = `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=7&lang=de${near ? `&lat=${near.lat}&lon=${near.lon}` : ''}`;
-  const j = await getJSON(u, {}, 'Photon');
-  return j.features.map(f => {
-    const p = f.properties;
-    return { name: [p.name, p.street && (p.street + (p.housenumber ? ' ' + p.housenumber : '')), p.postcode, p.city, p.country].filter(Boolean).join(', '), lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0] };
-  });
+  return [];
 }
 export async function reverse(p) {
+  try {   // Photon zuerst (kostenlos)
+    const j = await getJSON(`https://photon.komoot.io/reverse?lat=${p.lat}&lon=${p.lon}&lang=de`, {}, 'Photon');
+    const x = j.features?.[0]?.properties || {};
+    const s = [x.name, x.street && (x.street + (x.housenumber ? ' ' + x.housenumber : '')), x.city, x.country].filter(Boolean).join(', ');
+    if (s) return s;
+  } catch {}
   if (hasKey() && !searchBlocked()) {
     try {
       const j = await getJSON(`${TT}/search/2/reverseGeocode/${ll(p)}.json?key=${S.tomtomKey}&language=de-DE`, {}, 'TomTom Suche');
@@ -155,6 +169,7 @@ async function slot() {
 // Ist das TomTom-Kontingent für die Suche aufgebraucht (403 „not enough credits“), 30 Minuten keine Suche mehr versuchen
 let blockedUntil = 0;
 export const searchBlocked = () => Date.now() < blockedUntil;
+export const canSearchTomTom = () => hasKey() && Date.now() >= blockedUntil;
 function blockSearch() { blockedUntil = Date.now() + 30 * 60000; }
 async function getJSONRetry(url, opts, name) {
   if (searchBlocked() && url.includes('/search/')) throw new Error(name + ': TomTom-Kontingent für die Suche aufgebraucht');

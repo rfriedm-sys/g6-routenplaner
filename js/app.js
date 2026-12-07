@@ -12,8 +12,9 @@ import { serverHealth, serverFetch, whoAmI, serverUrl } from './server.js';
 import { VOICES, speakNatural, voiceState } from './voice.js';
 import { applyLang } from './i18n.js';
 
-export const VERSION = '0.12.5';
+export const VERSION = '0.12.6';
 const NEWS = [
+  ['0.12.6', ['Spart TomTom-Kontingent: Adresssuche über OpenStreetMap (Photon); findet sie nichts, kannst du gezielt „mit TomTom suchen“ antippen', 'Ladersuche außerhalb der Ampwhere-Länder zuerst über Open Charge Map, TomTom nur noch für Lücken über 40 km (eine Abfrage je Lücke)']],
   ['0.12.5', ['Adresssuche funktioniert auch, wenn das TomTom-Suchkontingent aufgebraucht ist (dann über OpenStreetMap/Photon)']],
   ['0.12.4', ['Schneller bei langen Strecken: Hauptroute wird sofort berechnet und angezeigt, Alternativrouten kommen im Hintergrund dazu (Cârcea–London: Ergebnis nach ca. 4 s statt 13 s)']],
   ['0.12.3', ['Fehler behoben: Ladeplanung brach mit „reading 0“ ab (Ladekurve des Fahrzeugs wurde bei der Datenprüfung beschädigt und wird jetzt wiederhergestellt)']],
@@ -113,12 +114,20 @@ function autocomplete(input, onPick) {
   input.addEventListener('input', () => {
     clearTimeout(timer);
     input._p = null;
-    timer = setTimeout(async () => {
-      try { items = await TT.search(input.value.trim(), app.gps); } catch (e) { items = []; }
-      list.innerHTML = items.map((r, i) => `<div data-i="${i}">${esc(r.name)}</div>`).join('');
-      list.classList.toggle('on', items.length > 0);
-    }, 280);
+    timer = setTimeout(() => run(false), 280);
   });
+  // Beim Tippen nur Photon (kostenlos). Findet das nichts, kann man gezielt TomTom fragen (knappes Kontingent).
+  const run = async withTomTom => {
+    const q = input.value.trim();
+    try { items = await TT.search(q, app.gps, withTomTom); } catch (e) { items = []; }
+    const offer = !withTomTom && !items.length && q.length >= 3 && TT.canSearchTomTom();
+    list.innerHTML = items.map((r, i) => `<div data-i="${i}">${esc(r.name)}</div>`).join('')
+      + (offer ? `<div data-tt="1" class="muted">🔍 ${S.uiLang === 'en' ? 'Nothing found – search with TomTom' : 'Nichts gefunden – mit TomTom suchen'}</div>` : '')
+      + (withTomTom && !items.length ? `<div class="muted">${S.uiLang === 'en' ? 'Nothing found' : 'Nichts gefunden'}</div>` : '');
+    list.classList.toggle('on', items.length > 0 || offer || withTomTom);
+  };
+  // Enter ohne Treffer: gezielt TomTom fragen
+  input.addEventListener('keyup', e => { if (e.key === 'Enter' && !items.length && TT.canSearchTomTom() && input.value.trim().length >= 3) run(true); });
   input.addEventListener('keydown', e => {
     if (!list.classList.contains('on')) return;
     if (e.key === 'ArrowDown') { sel = Math.min(items.length - 1, sel + 1); }
@@ -127,7 +136,10 @@ function autocomplete(input, onPick) {
     else return;
     [...list.children].forEach((d, i) => d.classList.toggle('sel', i === sel));
   });
-  list.addEventListener('mousedown', e => { const d = e.target.closest('[data-i]'); if (d) { onPick(items[+d.dataset.i]); close(); } });
+  list.addEventListener('mousedown', e => {
+    if (e.target.closest('[data-tt]')) { e.preventDefault(); run(true); return; }
+    const d = e.target.closest('[data-i]'); if (d) { onPick(items[+d.dataset.i]); close(); }
+  });
   input.addEventListener('blur', () => setTimeout(close, 200));
 }
 function setStart(p) { app.start = p; $('#inStart').value = p ? p.name : ''; drawMarkers(); }
