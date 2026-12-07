@@ -12,8 +12,9 @@ import { serverHealth, serverFetch, whoAmI, serverUrl } from './server.js';
 import { VOICES, speakNatural, voiceState } from './voice.js';
 import { applyLang } from './i18n.js';
 
-export const VERSION = '0.10.1';
+export const VERSION = '0.10.2';
 const NEWS = [
+  ['0.10.2', ['Neuer Name: EV Routeplaner, mit neuem App-Symbol']],
   ['0.10', ['Persönliche Zugangscodes: Ampwhere-Daten, natürliche Stimme und Abgleich nur noch mit gültigem Code. Tester per Einladungslink, einzeln sperrbar (Einstellungen → Zugang)']],
   ['0.9.4', ['Oberfläche auf Deutsch oder Englisch: Knopf DE/EN oben neben „OBD“ oder unter Einstellungen', '„Navigation starten“ steht jetzt in „Planen“ direkt neben „Routen berechnen“']],
   ['0.9', ['Natürliche Stimme für die Ansagen (Deepgram Aura über deinen eigenen Server) – deutlich flüssiger als die Browser-Stimme. Stimme wählbar unter Einstellungen → Warnungen unterwegs, mit Hörprobe', 'Ansagen werden vorab geladen und kommen ohne Verzögerung; direkt vor dem Abbiegen nur noch die Anweisung selbst („Turn right onto …“)']],
@@ -530,8 +531,8 @@ function renderObdLive() {
 const VEH = [['capacity', 'Nutzbare Akkukapazität (kWh)'], ['weight', 'Gewicht inkl. Insassen (kg)'], ['cwA', 'Luftwiderstand cw·A (m²)'], ['roll', 'Rollwiderstand'], ['eff', 'Antriebswirkungsgrad (0–1)'], ['recup', 'Rekuperation (0–1)'], ['base', 'Grundlast (kW)'], ['heat', 'Heizung je °C unter 20 °C (kW)'], ['maxKW', 'Max. Ladeleistung (kW)']];
 // ---- Zugang (Zugangscode) und Testerverwaltung ----
 const inviteLink = code => location.origin + location.pathname + '#invite=' + code;
-const inviteMail = (name, code) => 'mailto:?subject=' + encodeURIComponent('G6 Routenplaner – acces / Zugang') + '&body=' + encodeURIComponent(
-  `Salut ${name},\n\nacesta este linkul tău personal pentru G6 Routenplaner. Deschide-l în browserul mașinii (și pe telefon/calculator pentru configurare):\n${inviteLink(code)}\n\nCod de acces: ${code}\nTe rog să nu dai linkul mai departe.\n\n—\n\nHallo ${name},\n\ndein persönlicher Link zum G6 Routenplaner:\n${inviteLink(code)}\n\nZugangscode: ${code}\nBitte nicht weitergeben.`);
+const inviteMail = (name, code) => 'mailto:?subject=' + encodeURIComponent('EV Routeplaner – acces / Zugang') + '&body=' + encodeURIComponent(
+  `Salut ${name},\n\nacesta este linkul tău personal pentru EV Routeplaner. Deschide-l în browserul mașinii (și pe telefon/calculator pentru configurare):\n${inviteLink(code)}\n\nCod de acces: ${code}\nTe rog să nu dai linkul mai departe.\n\n—\n\nHallo ${name},\n\ndein persönlicher Link zum EV Routeplaner:\n${inviteLink(code)}\n\nZugangscode: ${code}\nBitte nicht weitergeben.`);
 async function activateAccess(code, quiet) {
   code = String(code || '').trim().toUpperCase();
   try {
@@ -777,8 +778,8 @@ $('#btnXfer').onclick = async () => {
   ['#btnXferMail', '#btnXferCopy'].forEach(s => $(s).classList.remove('hidden'));
   if (navigator.share) $('#btnXferShare').classList.remove('hidden');
 };
-$('#btnXferShare').onclick = () => navigator.share({ title: 'G6 Routenplaner – Einstellungen', url: xferLink }).catch(() => {});
-$('#btnXferMail').onclick = () => { location.href = 'mailto:?subject=' + encodeURIComponent('G6 Routenplaner – Einstellungen') + '&body=' + encodeURIComponent('Im Browser des Autos öffnen:\n\n' + xferLink); };
+$('#btnXferShare').onclick = () => navigator.share({ title: 'EV Routeplaner – Einstellungen', url: xferLink }).catch(() => {});
+$('#btnXferMail').onclick = () => { location.href = 'mailto:?subject=' + encodeURIComponent('EV Routeplaner – Einstellungen') + '&body=' + encodeURIComponent('Im Browser des Autos öffnen:\n\n' + xferLink); };
 $('#btnXferCopy').onclick = async () => {
   try { await navigator.clipboard.writeText(xferLink); toast('Link kopiert'); }
   catch { const o = $('#xferOut'); o.select(); document.execCommand('copy'); toast('Link kopiert'); }

@@ -1,4 +1,4 @@
-// G6 Routenplaner – kleiner privater Server (Cloudflare Worker, kostenloser Tarif)
+// EV Routeplaner – kleiner privater Server (Cloudflare Worker, kostenloser Tarif)
 //  GET  /amp/:cc        Ampwhere-Ladedaten eines Landes (mit Erlaubnis von Ampwhere, nicht kommerziell), durchgereicht
 //  GET  /sync/:hash     verschlüsselte Einstellungen lesen
 //  PUT  /sync/:hash     verschlüsselte Einstellungen speichern (der Server kann sie nicht lesen)
