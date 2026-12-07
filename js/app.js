@@ -12,8 +12,9 @@ import { serverHealth, serverFetch, whoAmI, serverUrl } from './server.js';
 import { VOICES, speakNatural, voiceState } from './voice.js';
 import { applyLang } from './i18n.js';
 
-export const VERSION = '0.12.4';
+export const VERSION = '0.12.5';
 const NEWS = [
+  ['0.12.5', ['Adresssuche funktioniert auch, wenn das TomTom-Suchkontingent aufgebraucht ist (dann über OpenStreetMap/Photon)']],
   ['0.12.4', ['Schneller bei langen Strecken: Hauptroute wird sofort berechnet und angezeigt, Alternativrouten kommen im Hintergrund dazu (Cârcea–London: Ergebnis nach ca. 4 s statt 13 s)']],
   ['0.12.3', ['Fehler behoben: Ladeplanung brach mit „reading 0“ ab (Ladekurve des Fahrzeugs wurde bei der Datenprüfung beschädigt und wird jetzt wiederhergestellt)']],
   ['0.12.2', ['Sicherheit: strengere Inhaltsregeln für die Seite (fremder Code kann nicht mehr ausgeführt werden), Daten aus Übertragungs-Links und Abgleich werden geprüft', 'Server: Fehlversuche bei Zugangscodes werden gebremst, Ampwhere wird höchstens alle 45 s abgefragt, Abgleich-Schreibvorgänge begrenzt']],

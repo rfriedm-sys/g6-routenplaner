@@ -28,14 +28,17 @@ const ll = p => `${p.lat.toFixed(6)},${p.lon.toFixed(6)}`;
 // ---------- Suche ----------
 export async function search(q, near) {
   if (!q || q.length < 2) return [];
-  if (hasKey()) {
-    const u = new URL(`${TT}/search/2/search/${encodeURIComponent(q)}.json`);
-    u.search = new URLSearchParams({ key: S.tomtomKey, typeahead: 'true', limit: '7', language: 'de-DE', ...(near ? { lat: near.lat, lon: near.lon } : {}) });
-    const j = await getJSON(u, {}, 'TomTom Suche');
-    return j.results.map(r => ({
-      name: r.poi?.name ? `${r.poi.name}, ${r.address.freeformAddress}` : r.address.freeformAddress + (r.address.country ? ', ' + r.address.country : ''),
-      lat: r.position.lat, lon: r.position.lon,
-    }));
+  // TomTom zuerst; ist das Such-Kontingent aufgebraucht (403) oder TomTom nicht erreichbar → Photon (OpenStreetMap)
+  if (hasKey() && !searchBlocked()) {
+    try {
+      const u = new URL(`${TT}/search/2/search/${encodeURIComponent(q)}.json`);
+      u.search = new URLSearchParams({ key: S.tomtomKey, typeahead: 'true', limit: '7', language: 'de-DE', ...(near ? { lat: near.lat, lon: near.lon } : {}) });
+      const j = await getJSON(u, {}, 'TomTom Suche');
+      return j.results.map(r => ({
+        name: r.poi?.name ? `${r.poi.name}, ${r.address.freeformAddress}` : r.address.freeformAddress + (r.address.country ? ', ' + r.address.country : ''),
+        lat: r.position.lat, lon: r.position.lon,
+      }));
+    } catch (e) { if (/: 403 .*credit/i.test(e.message)) blockSearch(); console.warn('TomTom Suche → Photon', e.message); }
   }
   const u = `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=7&lang=de${near ? `&lat=${near.lat}&lon=${near.lon}` : ''}`;
   const j = await getJSON(u, {}, 'Photon');
@@ -45,9 +48,11 @@ export async function search(q, near) {
   });
 }
 export async function reverse(p) {
-  if (hasKey()) {
-    const j = await getJSON(`${TT}/search/2/reverseGeocode/${ll(p)}.json?key=${S.tomtomKey}&language=de-DE`, {}, 'TomTom Suche');
-    return j.addresses?.[0]?.address?.freeformAddress || ll(p);
+  if (hasKey() && !searchBlocked()) {
+    try {
+      const j = await getJSON(`${TT}/search/2/reverseGeocode/${ll(p)}.json?key=${S.tomtomKey}&language=de-DE`, {}, 'TomTom Suche');
+      return j.addresses?.[0]?.address?.freeformAddress || ll(p);
+    } catch (e) { if (/: 403 .*credit/i.test(e.message)) blockSearch(); }
   }
   const j = await getJSON(`https://photon.komoot.io/reverse?lat=${p.lat}&lon=${p.lon}&lang=de`, {}, 'Photon');
   const x = j.features?.[0]?.properties || {};
@@ -150,6 +155,7 @@ async function slot() {
 // Ist das TomTom-Kontingent für die Suche aufgebraucht (403 „not enough credits“), 30 Minuten keine Suche mehr versuchen
 let blockedUntil = 0;
 export const searchBlocked = () => Date.now() < blockedUntil;
+function blockSearch() { blockedUntil = Date.now() + 30 * 60000; }
 async function getJSONRetry(url, opts, name) {
   if (searchBlocked() && url.includes('/search/')) throw new Error(name + ': TomTom-Kontingent für die Suche aufgebraucht');
   const key = url + '|' + (opts?.body || '');
