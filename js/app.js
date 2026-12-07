@@ -11,7 +11,7 @@ import { startSync, push as syncPush, pull as syncPull, newSyncId, syncState } f
 import { serverHealth } from './server.js';
 import { VOICES, speakNatural, voiceState } from './voice.js';
 
-export const VERSION = '0.9.1';
+export const VERSION = '0.9.2';
 const NEWS = [
   ['0.9', ['Natürliche Stimme für die Ansagen (Deepgram Aura über deinen eigenen Server) – deutlich flüssiger als die Browser-Stimme. Stimme wählbar unter Einstellungen → Warnungen unterwegs, mit Hörprobe', 'Ansagen werden vorab geladen und kommen ohne Verzögerung; direkt vor dem Abbiegen nur noch die Anweisung selbst („Turn right onto …“)']],
   ['0.8.3', ['Die drehbare Navigationskarte ist jetzt Standard (der Hinweis „Test-Karte“ entfällt). Die flache Karte bleibt als Ausweichlösung in den Einstellungen und springt automatisch ein, wenn ein Browser die drehbare nicht darstellen kann']],
@@ -554,7 +554,7 @@ function renderSettings() {
   $('#inVoiceSpeaker').onchange = e => { S.voice.speaker = e.target.value; save(); };
   $('#btnVoiceTest').onclick = async () => {
     const txt = S.navLang === 'de' ? 'In 300 Metern rechts abbiegen auf die Strada Caracal.' : 'In 300 metres, turn right onto Strada Caracal. Then, at the roundabout, take the second exit.';
-    await speakNatural(txt, () => { const u = new SpeechSynthesisUtterance(txt); u.lang = S.navLang === 'de' ? 'de-DE' : 'en-GB'; speechSynthesis.speak(u); });
+    await speakNatural(txt, () => { const u = new SpeechSynthesisUtterance(txt); u.lang = S.navLang === 'de' ? 'de-DE' : 'en-GB'; speechSynthesis.speak(u); }, 20000);
     $('#voiceInfo').textContent = voiceState.error ? 'Natürliche Stimme nicht erreichbar (' + voiceState.error + ') – Browser-Stimme verwendet.' : (S.voice.mode === 'cloud' && S.navLang !== 'de' ? 'Natürliche Stimme aktiv.' : 'Browser-Stimme aktiv' + (S.navLang === 'de' ? ' (die natürliche Stimme gibt es nur auf Englisch).' : '.'));
   };
   $('#inNavLang').value = S.navLang || 'en'; $('#inNavLang').onchange = e => { S.navLang = e.target.value; save(); toast(S.navLang === 'de' ? 'Ansagen auf Deutsch – gilt ab der nächsten Routenberechnung' : 'Announcements in English – applies from the next route calculation'); };

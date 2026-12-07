@@ -51,7 +51,7 @@ export function prefetch(texts) {
 }
 /** Sprechen: natürliche Stimme, sonst Browser-Stimme */
 // maxWait: so lange höchstens auf die natürliche Stimme warten – danach lieber sofort die Browser-Stimme (Abbiegen darf nicht zu spät kommen)
-export async function speakNatural(text, fallback, maxWait = 5000) {
+export async function speakNatural(text, fallback, maxWait = 8000) {
   if (!cloudOn()) return fallback();
   try {
     const url = await Promise.race([fetchAudio(text), new Promise((_, rej) => setTimeout(() => rej(new Error('zu langsam')), maxWait))]);
