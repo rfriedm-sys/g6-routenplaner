@@ -12,8 +12,9 @@ import { serverHealth, serverFetch, whoAmI, serverUrl } from './server.js';
 import { VOICES, speakNatural, voiceState } from './voice.js';
 import { applyLang } from './i18n.js';
 
-export const VERSION = '0.12.3';
+export const VERSION = '0.12.4';
 const NEWS = [
+  ['0.12.4', ['Schneller bei langen Strecken: Hauptroute wird sofort berechnet und angezeigt, Alternativrouten kommen im Hintergrund dazu (Cârcea–London: Ergebnis nach ca. 4 s statt 13 s)']],
   ['0.12.3', ['Fehler behoben: Ladeplanung brach mit „reading 0“ ab (Ladekurve des Fahrzeugs wurde bei der Datenprüfung beschädigt und wird jetzt wiederhergestellt)']],
   ['0.12.2', ['Sicherheit: strengere Inhaltsregeln für die Seite (fremder Code kann nicht mehr ausgeführt werden), Daten aus Übertragungs-Links und Abgleich werden geprüft', 'Server: Fehlversuche bei Zugangscodes werden gebremst, Ampwhere wird höchstens alle 45 s abgefragt, Abgleich-Schreibvorgänge begrenzt']],
   ['0.12', ['Reichweite auf der Route: gelbe Marke, wo der Akku unter die Reserve fällt, rote bei 0 % (Prognose mit deinem Live-Verbrauch und den geplanten Stopps)', 'Schnelllader der nächsten 80 km auf der Navi-Karte, mit freien Punkten und Ampelfarbe', 'Schnellere Route unterwegs (ab 3 min) wird angeboten: Übernehmen, Anzeigen, Ablehnen – nach 15 s automatisch übernommen (abschaltbar)', 'Navigation läuft nach Neuladen oder Neustart des Autos innerhalb von 20 min von selbst weiter', 'Karte hell am Tag, dunkel in der Nacht (nach Sonnenstand)', 'Autobahnen und Fähren meiden', 'Kein Ladestand vom Auto nach 90 s: Abfrage mit −5/−1/+1/+5', 'Ansage bei Ankunft am Ziel']],
@@ -308,9 +309,14 @@ export async function plan(opts = {}) {
     const dep = new Date($('#inDepart').value);
     const departAt = dep > new Date(Date.now() + 5 * 60000) ? dep.toISOString().slice(0, 19) : null;
     const ropt = { routeType: S.plan.routeType, maxSpeed: S.plan.maxSpeed, avoidTolls: S.plan.avoidTolls, avoidMotorways: S.plan.avoidMotorways, avoidFerries: S.plan.avoidFerries, tempC: app.tempC, factor, departAt, alternatives: opts.keepRoutes ? 0 : 2 };
+    const seq = app.planSeq = (app.planSeq || 0) + 1;
+    let altP = null;
     if (!opts.keepRoutes) {
-      status('Routen werden berechnet' + (TT.hasKey() ? ' (TomTom, mit Verkehr)' : ' (OpenStreetMap)') + ' …');
-      app.routes = await TT.route(locs, ropt);
+      status('Route wird berechnet' + (TT.hasKey() ? ' (TomTom, mit Verkehr)' : ' (OpenStreetMap)') + ' …');
+      // Alternativen dauern bei TomTom auf langen Strecken bis zu 5× länger (2.400 km: 11 s statt 2 s).
+      // Darum: Hauptroute allein holen und sofort planen, Alternativen parallel nachladen.
+      if (ropt.alternatives && TT.hasKey()) altP = TT.route(locs, ropt).catch(() => null);
+      app.routes = await TT.route(locs, altP ? { ...ropt, alternatives: 0 } : ropt);
       app.fixed = app.routes.map(() => []);
       app.plans = [];
       if (!opts.keepAvoid) app.avoid = new Set();
@@ -332,13 +338,30 @@ export async function plan(opts = {}) {
     const errs = [...new Set(app.plans.flatMap(p => p?.searchErrors || []))];
     if (!n && errs.length) { status('Keine Ladestationen gefunden. TomTom meldet: ' + esc(errs.slice(0, 3).join(' / ')), 'bad'); renderAll(); return; }
     const secs = ((performance.now() - t0) / 1000).toFixed(1);
-    if (app.plans.every(p => !p || p.noCharge)) { status(`Fertig in ${secs} s: Der Akku reicht bis zum Ziel, keine Ladestopps nötig · ${fmtNum(app.tempC, 0)} °C.`); renderAll(); return; }
-    status(`Fertig in ${secs} s: ${n} Lader entlang der Strecken gefunden${TT.hasKey() ? ` (Streckensuche ${TT.searchStats.along}, Umkreissuche ${TT.searchStats.near}${TT.hasOCM() ? `, Open Charge Map ${TT.searchStats.ocm || 0}` : ''}, ${TT.searchStats.calls} Abfragen${errs.length ? ' · Fehler: ' + esc(errs[0]) : ''}), Belegung live von TomTom` : ' (OpenStreetMap, ohne Belegung)'}. Fahrzeiten ${TT.hasKey() ? 'inkl. aktuellem Verkehr' : 'ohne Verkehr'} · ${fmtNum(app.tempC, 0)} °C · Faktor ${fmtNum(factor, 2)}.`);
+    if (altP) addAlternatives(altP, seq, locs, t0);
+    const more = altP ? ' · Alternativen werden noch gesucht …' : '';
+    if (app.plans.every(p => !p || p.noCharge)) { status(`Fertig in ${secs} s: Der Akku reicht bis zum Ziel, keine Ladestopps nötig · ${fmtNum(app.tempC, 0)} °C.${more}`); renderAll(); return; }
+    status(`Fertig in ${secs} s: ${n} Lader entlang der Strecken gefunden${TT.hasKey() ? ` (Streckensuche ${TT.searchStats.along}, Umkreissuche ${TT.searchStats.near}${TT.hasOCM() ? `, Open Charge Map ${TT.searchStats.ocm || 0}` : ''}, ${TT.searchStats.calls} Abfragen${errs.length ? ' · Fehler: ' + esc(errs[0]) : ''}), Belegung live von TomTom` : ' (OpenStreetMap, ohne Belegung)'}. Fahrzeiten ${TT.hasKey() ? 'inkl. aktuellem Verkehr' : 'ohne Verkehr'} · ${fmtNum(app.tempC, 0)} °C · Faktor ${fmtNum(factor, 2)}.${more}`);
     renderAll();
   } catch (e) {
     console.error(e); status('Fehler: ' + esc(e.message), 'bad');
   } finally { $('#btnPlan').disabled = false; }
 }
+// Alternativrouten nachträglich dazunehmen (nur wenn inzwischen nicht neu geplant wurde)
+async function addAlternatives(altP, seq, locs, t0) {
+  const alts = await altP;
+  if (seq !== app.planSeq || !alts) return;
+  const fresh = alts.filter(r => !app.routes.some(x => Math.abs(x.km - r.km) < 1 && Math.abs(x.sec - r.sec) < 120));
+  if (!fresh.length) { setStatusMore(''); return; }
+  await Promise.all(fresh.slice(0, 2).map(async r => {
+    const plan = await planFull(r, locs, { ...app.lastOpt, fixed: [], avoid: app.avoid, chargers: null }).catch(() => null);
+    if (seq !== app.planSeq || !plan) return;
+    app.routes.push(r); app.fixed.push([]); app.plans.push(plan);
+    renderAll();
+  }));
+  if (seq === app.planSeq) setStatusMore(` · ${app.routes.length - 1} Alternative${app.routes.length === 2 ? '' : 'n'} nach ${((performance.now() - t0) / 1000).toFixed(1)} s`);
+}
+function setStatusMore(txt) { const el = $('#planStatus'); el.innerHTML = el.innerHTML.replace(/ · Alternativen werden noch gesucht …/, txt); }
 function bestIndex() { let b = 0; app.plans.forEach((p, i) => { if (p && (!app.plans[b] || p.totalSec < app.plans[b].totalSec)) b = i; }); return b; }
 
 $('#btnNavStart').onclick = () => { nav.start(); showView('nav'); };
