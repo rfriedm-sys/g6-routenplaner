@@ -370,7 +370,7 @@ input,select,textarea{border-radius:8px;background:var(--card2);border-color:var
 .opts{border-top:1px solid var(--line);padding-top:12px}
 .opts summary{cursor:pointer;list-style:none;font-size:15px;min-height:32px;display:flex;align-items:center;flex-wrap:wrap;gap:4px}
 .opts summary::-webkit-details-marker{display:none}
-.opts summary::before{content:'▸';color:var(--mut);margin-right:6px;transition:transform .15s}
+.opts summary::before{content:'▶';font-size:13px;color:var(--mut);margin-right:8px;display:inline-block;transition:transform .15s}
 .opts[open] summary::before{transform:rotate(90deg)}
 .opts summary .muted{font-size:14px}
 .optsBody{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 24px;margin-top:6px}
@@ -379,3 +379,9 @@ input,select,textarea{border-radius:8px;background:var(--card2);border-color:var
 .chip.cta .dot{background:#fff}
 #view-plan .btn.big{min-height:52px;font-size:17px;padding:10px 22px}
 @media (max-width:820px){ .planTop,.optsBody{grid-template-columns:1fr} }
+
+/* beide Aufklapper auf „Planen“ mit demselben Pfeil */
+#view-plan details.small summary{list-style:none;cursor:pointer;display:flex;align-items:center}
+#view-plan details.small summary::-webkit-details-marker{display:none}
+#view-plan details.small summary::before{content:'▶';font-size:13px;color:var(--mut);margin-right:8px;display:inline-block;transition:transform .15s}
+#view-plan details.small[open] summary::before{transform:rotate(90deg)}

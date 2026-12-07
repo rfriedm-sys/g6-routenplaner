@@ -13,7 +13,7 @@ import { serverHealth, serverFetch, whoAmI, serverUrl } from './server.js';
 import { VOICES, speakNatural, voiceState } from './voice.js';
 import { applyLang } from './i18n.js';
 
-export const VERSION = '0.13.4';
+export const VERSION = '0.13.5';
 const NEWS = [
   ['0.13.4', ['Planen aufgeräumt: Start/Ziel und Abfahrt/Akku nebeneinander, Route- und Ladeoptionen eingeklappt mit Kurzfassung', '„Meine Orte“ statt Adressbuch-Knopf plus Zuletzt-Liste (beides im selben Fenster)', 'Kein doppelter OBD-Knopf mehr: „OBD verbinden“ oben ist blau hervorgehoben, solange nicht verbunden']],
   ['0.13.2', ['EUR/RON: BNR-Tageskurs (über bnr.ro bzw. cursbnr.ro) mit 4 Nachkommastellen, täglich automatisch (Laden & Tarife, „Jetzt holen“)', 'OBD: bekannter Adapter wird nach dem Start 2 Minuten lang alle 15 s still gesucht', 'OBD nicht verbunden: großer Knopf „OBD verbinden“ unter Planen, in der Navigation die Akku-Anzeige antippen', 'Diensttest zeigt, ob der Browser stilles Wiederverbinden kann']],
