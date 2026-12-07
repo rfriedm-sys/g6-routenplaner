@@ -59,5 +59,6 @@ export async function speakNatural(text, fallback, maxWait = 8000) {
     window.speechSynthesis?.cancel();
     audio.pause(); audio.src = url; audio.currentTime = 0;
     await audio.play();
+    lastErr = '';
   } catch (e) { lastErr = e.message; fallback(); }
 }
