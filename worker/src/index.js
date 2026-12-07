@@ -10,7 +10,11 @@
 // Alles außer /health braucht einen gültigen Zugangscode im Header X-Access.
 const ALLOWED = ['https://rfriedm-sys.github.io', 'http://localhost:8765'];
 const COUNTRIES = new Set(['ro', 'bg', 'gr', 'hu', 'md', 'rs']);
-const CODE_CACHE = new Map(), TTS_COUNT = new Map();   // kurzer Zwischenspeicher je Server-Instanz, spart KV-Lesezugriffe
+const CODE_CACHE = new Map(), TTS_COUNT = new Map(), FAILS = new Map(), WRITES = new Map(), AMP = new Map();
+let HAS_ADMIN = false;
+const CODE_RE = /^[2-9A-HJKMNP-Z]{4}-[2-9A-HJKMNP-Z]{4}-[2-9A-HJKMNP-Z]{4}$/;
+// einfacher Zähler je Server-Instanz und Zeitfenster
+const bump = (map, key, windowMs) => { const k = key + '|' + Math.floor(Date.now() / windowMs), n = (map.get(k) || 0) + 1; map.set(k, n); if (map.size > 5000) map.clear(); return n; };   // kurzer Zwischenspeicher je Server-Instanz, spart KV-Lesezugriffe
 // Lesbare Codes ohne verwechselbare Zeichen (kein 0/O, 1/I/L), z. B. 7KQF-M3XT-9PRA
 function newCode() {
   const A = '23456789ABCDEFGHJKMNPQRSTUVWXYZ', b = crypto.getRandomValues(new Uint8Array(12));
@@ -25,6 +29,7 @@ export default {
     const cors = {
       'Access-Control-Allow-Origin': ALLOWED.includes(origin) ? origin : ALLOWED[0],
       'Access-Control-Allow-Methods': 'GET,PUT,POST,OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type, X-Access', 'Vary': 'Origin',
+      'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
     };
     const json = (o, status = 200, extra = {}) => new Response(JSON.stringify(o), { status, headers: { ...cors, 'Content-Type': 'application/json', ...extra } });
     if (req.method === 'OPTIONS') return new Response(null, { headers: cors });
@@ -33,10 +38,13 @@ export default {
     if (!ALLOWED.includes(origin)) return json({ error: 'forbidden' }, 403);
 
     let m;
+    const ip = req.headers.get('CF-Connecting-IP') || '?';
+    // Raten von Codes ausbremsen: höchstens 20 Fehlversuche je IP in 10 Minuten
+    if ((FAILS.get(ip + '|' + Math.floor(Date.now() / 600e3)) || 0) >= 20) return json({ error: 'Zu viele Fehlversuche, bitte später erneut' }, 429);
     // ---- Zugangscodes ----
     const codeKey = c => 'code:' + c;
     const getCode = async c => {
-      if (!c || !/^[A-Z0-9-]{8,32}$/.test(c)) return null;
+      if (!c || !CODE_RE.test(c)) return null;
       const hit = CODE_CACHE.get(c);
       if (hit && Date.now() - hit.t < 60000) return hit.v;
       const v = await env.SYNC.get(codeKey(c), 'json');
@@ -44,16 +52,18 @@ export default {
       return v;
     };
     if (url.pathname === '/admin/bootstrap' && req.method === 'POST') {
+      // nur ein einziges Mal möglich: Merker im Speicher, sonst einmalig die Codes durchsehen
+      if (HAS_ADMIN || await env.SYNC.get('meta:admin')) { HAS_ADMIN = true; return json({ error: 'Es gibt schon einen Admin' }, 409); }
       const list = await env.SYNC.list({ prefix: 'code:' });
-      for (const k of list.keys) { const v = await env.SYNC.get(k.name, 'json'); if (v?.admin) return json({ error: 'Es gibt schon einen Admin' }, 409); }
+      for (const k of list.keys) { const v = await env.SYNC.get(k.name, 'json'); if (v?.admin) { HAS_ADMIN = true; await env.SYNC.put('meta:admin', '1'); return json({ error: 'Es gibt schon einen Admin' }, 409); } }
       const body = await req.json().catch(() => ({}));
       const code = newCode(); const v = { name: String(body.name || 'Admin').slice(0, 40), admin: true, active: true, created: Date.now(), lastUsed: 0, hours: 0 };
-      await env.SYNC.put(codeKey(code), JSON.stringify(v));
+      await env.SYNC.put(codeKey(code), JSON.stringify(v)); await env.SYNC.put('meta:admin', '1'); HAS_ADMIN = true;
       return json({ code, ...v });
     }
     const access = (req.headers.get('X-Access') || '').trim().toUpperCase();
     const me = await getCode(access);
-    if (!me) return json({ error: 'Zugangscode fehlt oder ist ungültig', code: 'no_access' }, 401);
+    if (!me) { bump(FAILS, ip, 600e3); return json({ error: 'Zugangscode fehlt oder ist ungültig', code: 'no_access' }, 401); }
     if (!me.active) return json({ error: 'Zugang gesperrt', code: 'blocked' }, 403);
     // Nutzung grob mitschreiben: höchstens einmal pro Stunde (KV erlaubt im Gratis-Tarif nur 1000 Schreibvorgänge am Tag)
     if (Date.now() - (me.lastUsed || 0) > 3600e3) {
@@ -77,7 +87,7 @@ export default {
         await env.SYNC.put(codeKey(code), JSON.stringify(v));
         return json({ code, ...v });
       }
-      if ((m = url.pathname.match(/^\/admin\/codes\/([A-Z0-9-]{8,32})$/)) && req.method === 'POST') {
+      if ((m = url.pathname.match(/^\/admin\/codes\/([2-9A-Z-]{14})$/)) && req.method === 'POST' && CODE_RE.test(m[1])) {
         const v = await env.SYNC.get(codeKey(m[1]), 'json'); if (!v) return json({ error: 'unbekannt' }, 404);
         const body = await req.json().catch(() => ({}));
         if (body.delete) { if (v.admin) return json({ error: 'Admin kann nicht gelöscht werden' }, 400); await env.SYNC.delete(codeKey(m[1])); CODE_CACHE.delete(m[1]); return json({ ok: true }); }
@@ -101,15 +111,22 @@ export default {
         let out = await env.AI.run('@cf/deepgram/aura-2-en', { text, speaker, encoding: 'mp3' });
         if (out && out.audio && typeof out.audio === 'string') out = Uint8Array.from(atob(out.audio), c => c.charCodeAt(0));
         return new Response(out, { headers: { ...cors, 'Content-Type': 'audio/mpeg', 'Cache-Control': 'public, max-age=604800' } });
-      } catch (e) { return json({ error: String(e.message || e) }, 502); }
+      } catch (e) { console.log('tts', e); return json({ error: 'Sprachausgabe gerade nicht verfügbar' }, 502); }
     }
     if ((m = url.pathname.match(/^\/amp\/([a-z]{2})$/)) && req.method === 'GET') {
       if (!COUNTRIES.has(m[1])) return json({ error: 'country' }, 400);
-      const r = await fetch(`https://ampwhere.com/api/locations/${m[1]}`, {
-        headers: { 'Accept': 'application/json', 'User-Agent': 'g6-routenplaner (private, non-commercial)' },
-      });
-      // Körper unverändert durchreichen – kein Auslesen, damit der kostenlose Tarif (10 ms Rechenzeit) reicht
-      return new Response(r.body, { status: r.status, headers: { ...cors, 'Content-Type': 'application/json', 'Cache-Control': 'max-age=20' } });
+      // Pro Land höchstens alle 45 s bei Ampwhere abrufen (so mit Ampwhere vereinbart: 30–60 s), egal wie viele Nutzer fragen.
+      // Der Inhalt wird nur als Bytes gehalten, nicht ausgewertet – das bleibt im kostenlosen Tarif (10 ms Rechenzeit).
+      // (nur fertige Bytes zwischenspeichern – laufende Abrufe dürfen in Workers nicht zwischen Anfragen geteilt werden)
+      let hit = AMP.get(m[1]), res;
+      if (hit && Date.now() - hit.t < 45000) res = hit;
+      else {
+        let r; try { r = await fetch(`https://ampwhere.com/api/locations/${m[1]}`, { headers: { 'Accept': 'application/json', 'User-Agent': 'g6-routenplaner (private, non-commercial)' } }); }
+        catch { return json({ error: 'Ampwhere nicht erreichbar' }, 502); }
+        if (!r.ok) return json({ error: 'Ampwhere ' + r.status }, 502);
+        res = { t: Date.now(), buf: await r.arrayBuffer() }; AMP.set(m[1], res);
+      }
+      return new Response(res.buf.slice(0), { headers: { ...cors, 'Content-Type': 'application/json', 'Cache-Control': 'max-age=20' } });
     }
     if ((m = url.pathname.match(/^\/sync\/([a-f0-9]{64})$/))) {
       if (!env.SYNC) return json({ error: 'no storage' }, 500);
@@ -120,6 +137,8 @@ export default {
       if (req.method === 'PUT') {
         const body = await req.text();
         if (body.length > 300000) return json({ error: 'too large' }, 413);
+        // KV erlaubt im Gratis-Tarif 1000 Schreibvorgänge am Tag: je Code höchstens 60 pro Stunde
+        if (bump(WRITES, access, 3600e3) > 60) return json({ error: 'Zu viele Abgleiche in dieser Stunde' }, 429);
         await env.SYNC.put(m[1], body);
         return json({ ok: true });
       }

@@ -1,6 +1,6 @@
 // Automatischer Abgleich der Einstellungen zwischen deinen Geräten (Mac, iPhone, Auto).
 // Ende-zu-Ende verschlüsselt: Der Server sieht nur einen Zufallsnamen und unlesbare Daten.
-import { S, save, onChange } from './store.js';
+import { S, save, sanitizeState, onChange } from './store.js';
 import { serverUrl, serverFetch, hasAccess } from './server.js';
 
 export const SYNC_KEYS = ['tomtomKey', 'ocmKey', 'providers', 'customProviders', 'stationPrices', 'favorites', 'recent', 'plan', 'vehicle', 'warn',
@@ -54,6 +54,7 @@ export async function pull() {
   const data = JSON.parse(dec.decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(j.iv) }, k, unb64(j.ct))));
   applying = true;
   for (const key of SYNC_KEYS) if (data[key] !== undefined) S[key] = data[key];
+  sanitizeState(S);
   S.sync.t = j.t; save(); applying = false;
   lastSent = snapshot();
   return true;

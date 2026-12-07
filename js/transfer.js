@@ -1,6 +1,6 @@
 // Einstellungen per Link auf ein anderes Gerät übertragen (z. B. iPhone → Browser im XPENG).
 // Die Daten stehen im Teil nach „#“: der wird vom Browser nie an einen Server geschickt.
-import { S, save } from './store.js';
+import { S, save, sanitizeState } from './store.js';
 
 const KEYS = ['access', 'sync', 'tomtomKey', 'ocmKey', 'providers', 'customProviders', 'stationPrices', 'favorites', 'recent', 'plan', 'vehicle', 'warn',
   'currency', 'homePrice', 'homeCur', 'fx', 'uiLang', 'navLang', 'voice', 'navMap', 'navView', 'useFactor', 'lossPct'];
@@ -33,7 +33,7 @@ export async function checkImport(onDone) {
   let d;
   try { d = await decode(m[1]); } catch { onDone?.('Übertragungs-Link ist unvollständig oder beschädigt.'); return; }
   const parts = [d.tomtomKey && 'TomTom-Schlüssel', d.ocmKey && 'Open-Charge-Map-Schlüssel', d.providers && 'Anbieter und Tarife',
-    d.favorites?.length && `${d.favorites.length} Adressbuch-Einträge`, d.stationPrices && Object.keys(d.stationPrices).length && 'Stationspreise', d.vehicle && 'Fahrzeug'].filter(Boolean);
+    d.favorites?.length && `${d.favorites.length} Adressbuch-Einträge`, d.stationPrices && Object.keys(d.stationPrices).length && 'Stationspreise', d.vehicle && 'Fahrzeug', d.access?.code && `Zugangscode (${String(d.access.name || '').slice(0, 30).replace(/[<>&"]/g, '')})`, d.sync?.id && 'Abgleich-Schlüssel'].filter(Boolean);
   // eigener Dialog statt confirm(): manche Auto-Browser unterdrücken Systemdialoge
   const ok = await new Promise(res => {
     const box = document.createElement('div');
@@ -44,6 +44,7 @@ export async function checkImport(onDone) {
   });
   if (!ok) { onDone?.('Übertragung abgebrochen.'); return; }
   for (const k of KEYS) if (d[k] !== undefined) S[k] = d[k];
+  sanitizeState(S);
   save();
   onDone?.('Übernommen: ' + parts.join(', '), true);
 }

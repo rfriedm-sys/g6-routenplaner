@@ -89,7 +89,40 @@ for (const [id, t] of Object.entries(state.providers)) {
 }
 if (state.homeCt != null) { state.homePrice = state.homeCt / 100; delete state.homeCt; }
 
+// Daten aus Übertragungs-Links und Abgleich bereinigen: nur erwartete Typen, keine Fremd-Markup-Reste
+// (Namen werden zwar beim Anzeigen maskiert, Kennungen/Farben/Zahlen landen aber in Attributen)
+export function sanitizeState(s = state) {
+  const num = v => (Number.isFinite(+v) ? +v : 0), str = (v, n = 80) => String(v ?? '').slice(0, n);
+  const hhmm = v => (/^\d{1,2}:\d{2}$/.test(v) ? v : undefined);
+  s.customProviders = (Array.isArray(s.customProviders) ? s.customProviders : []).filter(p => p && /^[a-z0-9_]{1,40}$/i.test(p.id)).map(p => ({
+    id: p.id, name: str(p.name, 40), custom: true, color: /^#[0-9a-f]{3,8}$/i.test(p.color) ? p.color : '#b07cd8',
+    match: (Array.isArray(p.match) ? p.match : []).map(w => str(w, 40).toLowerCase()).filter(Boolean),
+  }));
+  if (!s.providers || typeof s.providers !== 'object') s.providers = {};
+  for (const [id, t] of Object.entries(s.providers)) {
+    if (!/^[a-z0-9_]{1,40}$/i.test(id) || !t || typeof t !== 'object') { delete s.providers[id]; continue; }
+    for (const k of ['price', 'ac', 'block', 'from', 'credit', 'perSession', 'perHour']) if (t[k] != null && t[k] !== '') t[k] = num(t[k]);
+    if (!CURRENCIES.includes(t.cur)) t.cur = 'RON';
+    if (t.night) t.night = { price: t.night.price === '' || t.night.price == null ? '' : num(t.night.price), from: hhmm(t.night.from) || '22:00', to: hhmm(t.night.to) || '07:00' };
+    if (t.extra) t.extra = (Array.isArray(t.extra) ? t.extra : []).map(w => str(w, 40));
+  }
+  if (s.vehicle) for (const k of Object.keys(s.vehicle)) if (k === 'name') s.vehicle[k] = str(s.vehicle[k], 60); else if (typeof s.vehicle[k] !== 'boolean') s.vehicle[k] = num(s.vehicle[k]);
+  if (!s.stationPrices || typeof s.stationPrices !== 'object') s.stationPrices = {};
+  for (const [k, v] of Object.entries(s.stationPrices)) {
+    if (!/^-?\d{1,3}\.\d{4},-?\d{1,3}\.\d{4}$/.test(k) || !v || typeof v !== 'object') { delete s.stationPrices[k]; continue; }
+    v.price = num(v.price); v.ac = num(v.ac); if (!CURRENCIES.includes(v.cur)) v.cur = 'RON';
+    v.name = str(v.name, 160); if (v.note != null) v.note = str(v.note, 200); if (v.provider != null && !/^[a-z0-9_]{1,40}$/i.test(v.provider)) delete v.provider;
+    v.night = v.night ? { price: num(v.night.price), from: hhmm(v.night.from) || '22:00', to: hhmm(v.night.to) || '07:00' } : null;
+  }
+  s.favorites = (Array.isArray(s.favorites) ? s.favorites : []).filter(f => f && Number.isFinite(+f.lat) && Number.isFinite(+f.lon))
+    .map(f => ({ ...f, lat: +f.lat, lon: +f.lon, name: str(f.name, 120), addr: f.addr == null ? f.addr : str(f.addr, 200) }));
+  for (const k of ['homePrice', 'lossPct']) if (s[k] != null) s[k] = num(s[k]);
+  return s;
+}
+
+
 export const CURRENCIES = ['EUR', 'RON'];
+try { sanitizeState(); } catch (e) { console.warn('sanitize', e); }
 export function toEUR(x, cur) { return cur === 'RON' ? x / (state.fx.RON || 4.97) : x; }
 export function toDisplay(x, cur) { const e = toEUR(x, cur); return state.currency === 'RON' ? e * (state.fx.RON || 4.97) : e; }
 export function money(x, cur = state.currency) {
