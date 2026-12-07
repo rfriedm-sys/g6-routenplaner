@@ -23,12 +23,12 @@ export const PROVIDERS = [
 export const DEFAULTS = {
   tomtomKey: '',
   ocmKey: '',
-  uiLang: 'de', theme: 'auto',      // Tag/Nacht: auto (Sonnenstand), day, night          // Sprache der Oberfläche: 'de' oder 'en'
+  uiLang: 'de',          // Sprache der Oberfläche: 'de' oder 'en'
+  theme: 'auto',         // Tag/Nacht: auto (Sonnenstand), day, night
   navLang: 'en',
   voice: { mode: 'cloud', speaker: 'thalia' },   // natürliche Stimme über den eigenen Server          // Sprache der Ansagen und Abbiegehinweise: 'en' oder 'de'
   navMap: 'gl',        // 'gl' = drehbare Karte (Standard), 'leaflet' = flache Ausweichkarte
   navView: 'heading',
-  theme: 'dark',
   vehicle: {
     name: 'XPENG G6 AWD Performance (2025)',
     capacity: 78,        // nutzbare kWh (Schätzung, 80,8 kWh brutto)

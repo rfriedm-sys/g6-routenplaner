@@ -36,6 +36,7 @@ const EN = {
 "Kürzeste": "Shortest",
 "Maut": "Tolls",
 "Mautstraßen meiden": "Avoid toll roads",
+"Verbrauch": "Usage",
 "Route und Laden": "Route and charging",
 "Adresse oder Ort": "Address or place",
 "Zuhause": "Home",

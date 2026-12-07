@@ -10,6 +10,7 @@ import { speakNatural, prefetch } from './voice.js';
 import { LeafletNavMap, GLNavMap, loadMapLibre } from './navmap.js';
 import { isDay, setThemePos, onTheme } from './theme.js';
 const L = (de, en) => (S.navLang === 'de' ? de : en);   // Sprache der Ansagen
+const U = (de, en) => (S.uiLang === 'en' ? en : de);    // Sprache der Bildschirmtexte
 export function clearResume() { try { localStorage.removeItem('g6rp.resume'); } catch {} }
 export function readResume() { try { const r = JSON.parse(localStorage.getItem('g6rp.resume') || 'null'); return r && Date.now() - r.t < 20 * 60000 ? r : null; } catch { return null; } }
 export { sunUp } from './theme.js';
@@ -310,11 +311,11 @@ export class Nav {
     const n = this.nextInstr();
     if (n) for (const th of [1000, 300, 60]) {
       const key = n.idx + '@' + th;
-      if (n.d <= th && n.d > th * 0.4 && !this.spoken.has(key)) { this.spoken.add(key); this.say(this.instrText(n.i, th), th <= 60 ? 1200 : 2500); break; }
+      if (n.d <= th && n.d > th * 0.4 && !this.spoken.has(key)) { this.spoken.add(key); const txt = this.instrText(n.i, th); if (txt) this.say(txt, th <= 60 ? 1200 : 2500); break; }
     }
     if (n && this.prefIdx !== n.idx) {
       this.prefIdx = n.idx;
-      prefetch([n, n.after && { i: n.after }].filter(Boolean).flatMap(x => [1000, 300, 60].map(th => this.instrText(x.i, th))));
+      prefetch([n, n.after && { i: n.after }].filter(Boolean).flatMap(x => [1000, 300, 60].map(th => this.instrText(x.i, th))).filter(Boolean));
     }
   }
   nextInstr() {
@@ -326,6 +327,11 @@ export class Nav {
   instrText(i, d) {
     const en = S.navLang !== 'de';
     const msg = i.msg.replace(/\s+/g, ' ').trim();
+    if (/ARRIVE/.test(i.man || '')) {                 // Ziel: eigene Formulierung; die Ankunft selbst sagt die Ankunftserkennung an
+      if (d <= 80) return '';
+      const dd = d > 950 ? (en ? (d < 1500 ? 'one kilometre' : `${(d / 1000).toFixed(1).replace('.0', '')} kilometres`) : (d < 1500 ? 'einem Kilometer' : `${fmtNum(d / 1000, 1)} Kilometern`)) : (en ? `${Math.round(d / 50) * 50} metres` : `${Math.round(d / 50) * 50} Metern`);
+      return en ? `In ${dd}, you will reach your destination` : `In ${dd} erreichen Sie Ihr Ziel`;
+    }
     if (d <= 80) return msg;                         // direkt davor: nur die Anweisung, wie ein echtes Navi
     const m = d > 950 ? (en ? (d < 1500 ? 'In one kilometre' : `In ${(d / 1000).toFixed(1).replace('.0', '')} kilometres`) : (d < 1500 ? 'In einem Kilometer' : `In ${fmtNum(d / 1000, 1)} Kilometern`))
       : (en ? `In ${Math.round(d / 50) * 50} metres` : `In ${Math.round(d / 50) * 50} Metern`);
@@ -413,13 +419,13 @@ export class Nav {
       return;
     }
     const min = Math.round(gain / 60);
-    const take = () => { clearInterval(this.offerT); this.setRoute(cand, this.stops); this.offCount = 0; this.spoken.clear(); this.saveResume(); this.render(); toast(L('Schnellere Route übernommen', 'Faster route applied')); };
+    const take = () => { clearInterval(this.offerT); this.setRoute(cand, this.stops); this.offCount = 0; this.spoken.clear(); this.saveResume(); this.render(); toast(U('Schnellere Route übernommen', 'Faster route applied')); };
     this.say(L(`Schnellere Route gefunden, ${min} Minuten schneller.`, `Faster route found, saves ${min} minutes.`));
-    let n = 15;
-    const draw = () => this.banner(L(`Schnellere Route: <b>${min} min</b> schneller (${fmtNum(cand.km, 0)} km). Übernehme in ${n} s …`, `Faster route: <b>${min} min</b> quicker (${fmtNum(cand.km, 0)} km). Applying in ${n} s …`), [[L('Übernehmen', 'Apply'), take], [L('Anzeigen', 'Show'), () => { clearInterval(this.offerT); this.map?.overview(cand.points); setTimeout(draw, 50); }], [L('Ablehnen', 'Decline'), () => clearInterval(this.offerT)]]);
+    let n = 15; const auto = S.plan.autoFaster !== false;
+    const draw = () => this.banner(U(`Schnellere Route: <b>${min} min</b> schneller (${fmtNum(cand.km, 0)} km).${auto ? ` Übernehme in ${n} s …` : ''}`, `Faster route: <b>${min} min</b> quicker (${fmtNum(cand.km, 0)} km).${auto ? ` Applying in ${n} s …` : ''}`), [[U('Übernehmen', 'Apply'), take], [U('Anzeigen', 'Show'), () => { clearInterval(this.offerT); this.map?.overview(cand.points); setTimeout(draw, 50); }], [U('Ablehnen', 'Decline'), () => clearInterval(this.offerT)]]);
     draw();
     clearInterval(this.offerT);
-    if (S.plan.autoFaster !== false) this.offerT = setInterval(() => { n--; if (n <= 0) { take(); $('#navBanner').classList.add('hidden'); } else if (!$('#navBanner').classList.contains('hidden')) draw(); else clearInterval(this.offerT); }, 1000);
+    if (auto) this.offerT = setInterval(() => { n--; if (n <= 0) { take(); $('#navBanner').classList.add('hidden'); } else if (!$('#navBanner').classList.contains('hidden')) draw(); else clearInterval(this.offerT); }, 1000);
   }
   async routeFromHere() {
     const rest = [...this.stops.map(s => ({ p: s.c, off: Math.max(s.routeOff, this.offM + 1) })), ...this.vias.map(v => ({ p: v, off: this.cumd[this.nearest(v, 0, this.route.points.length - 1)] })).filter(x => x.off > this.offM)].sort((a, b) => a.off - b.off);
@@ -584,13 +590,13 @@ export class Nav {
     el.classList.remove('hidden');
     const p = this.app.plans?.[this.app.sel], dest = this.app.dest;
     const places = [...(S.favorites || []), ...(S.recent || []).filter(r => !(S.favorites || []).some(f => Math.abs(f.lat - r.lat) < 1e-4 && Math.abs(f.lon - r.lon) < 1e-4))].slice(0, 8);
-    el.innerHTML = `<h3>${L('Wohin?', 'Where to?')}</h3><div class="qgo">
-      ${p && dest ? `<button class="go" data-go="plan">▶ ${L('Starten', 'Start')}: ${esc(dest.name.split(',')[0])}</button>` : ''}
+    el.innerHTML = `<h3>${U('Wohin?', 'Where to?')}</h3><div class="qgo">
+      ${p && dest ? `<button class="go" data-go="plan">▶ ${U('Starten', 'Start')}: ${esc(dest.name.split(',')[0])}</button>` : ''}
       ${places.map((f, i) => `<button data-qi="${i}" title="${esc(f.addr || f.name)}">${f.kind === 'fav' || f.kind === 'home' ? '★ ' : '🕘 '}${esc((f.name || '').split(',')[0])}</button>`).join('')}
-      </div>${places.length ? '' : `<div class="small">${L('Ziele im Adressbuch unter „Planen“ speichern – dann reicht hier ein Tipp.', 'Save places in the address book under “Planen” – then one tap here starts navigation.')}</div>`}`;
+      </div>${places.length ? '' : `<div class="small">${U('Ziele unter „Planen“ → „Meine Orte“ speichern – dann reicht hier ein Tipp.', 'Save places under “Plan” → “My places” – then one tap here starts navigation.')}</div>`}`;
     el.querySelector('[data-go]')?.addEventListener('click', () => this.start());
     el.querySelectorAll('[data-qi]').forEach(b => b.onclick = async () => {
-      const f = places[+b.dataset.qi]; b.disabled = true; b.textContent = L('Plane …', 'Planning …');
+      const f = places[+b.dataset.qi]; b.disabled = true; b.textContent = S.uiLang === 'en' ? 'Planning …' : 'Plane …';
       try { await this.app.quickGo(f); } catch (e) { toast(e.message); } finally { this.render(); }
     });
   }
