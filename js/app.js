@@ -16,8 +16,9 @@ import { serverHealth, serverFetch, whoAmI, serverUrl } from './server.js';
 import { VOICES, speakNatural, voiceState } from './voice.js';
 import { applyLang } from './i18n.js';
 
-export const VERSION = '0.16.4';
+export const VERSION = '0.16.5';
 const NEWS = [
+  ['0.16.5', ['Zieleingabe schnell: Vorschläge erscheinen schrittweise – eigene Orte sofort, TomTom sobald da; die kostenlose OpenStreetMap-Suche (Photon) bremst nicht mehr (höchstens 3,5 s, bei Ausfall 5 min Pause)', 'Adresse beim Tippen auf die Karte bzw. „Hier“ ebenso abgesichert']],
   ['0.16.4', ['Ladebuch: ein Ladevorgang endet erst nach 90 s ohne Laden (oder beim Losfahren) – ein kurzer Aussetzer teilt ihn nicht mehr; zerstückelte Ladungen am selben Ort werden zusammengeführt', 'Ladebuch zeigt kWh im Akku und ungefähr an der Säule (mit Ladeverlusten)', 'Englische Oberfläche vervollständigt: Adressbuch, Mein Verbrauch, Fahrplan, Routenkarten, Navigation, Laden & Tarife, Konto, Problem melden, Hinweise des Planers', 'Abbiegekarte in der App-Sprache (nicht mehr in der Ansage-Sprache)']],
   ['0.16.3', ['Route wieder sichtbar in „Unterwegs“ (ging beim Wechsel auf die Tageskarte verloren) – gefahrenes Stück grau, offene Strecke blau', 'Kein Hängen mehr bei schlechtem Netz: Zeitgrenze für alle Anfragen, Hinweis „Kein Internet“; Navigation läuft nach Neustart mit der gespeicherten Route sofort weiter, auch offline', 'Fahrten und Ladevorgänge überstehen Neustarts und Verbindungsabbrüche; Verbrauch dann aus dem Akkustand – keine Bruchstücke wie 1,5 kWh mehr', 'OBD-Status in der Navigation (live / Werte alt / getrennt) und automatisches Neuverbinden; Live-Werte schneller', 'Vorwärm-Hinweis früher (abhängig von Akku- und Außentemperatur), Kühlmitteltemperatur als Kontrolle', 'Dicht folgende Abbiegungen: „… dann links“ in der Ansage und deutlich in der Anzeige']],
   ['0.16.2', ['Sicherung gleicht jetzt zwischen deinen Geräten ab: beim Öffnen übernimmt jedes Gerät mit deinem Code den neuesten Stand (z. B. Orte und Vignetten vom Mac ins Auto)', 'Fahrten, Verbrauchsstatistik, Ladebuch und eigene Stationspreise beider Geräte werden zusammengeführt – nichts geht verloren', 'Ein älteres Gerät überschreibt nie mehr einen neueren Stand; haben beide geändert, fragt die App']],
@@ -179,14 +180,19 @@ function autocomplete(input, onPick) {
   let seq = 0;
   const run = async withTomTom => {
     const q = input.value.trim(), my = ++seq;
-    let res; try { res = await TT.search(q, app.gps, withTomTom); } catch (e) { res = []; }
+    // Zwischenstände sofort zeigen (eigene Orte, dann TomTom, dann OpenStreetMap)
+    const partial = r => { if (my === seq && r.length) draw(r, false, q); };
+    let res; try { res = await TT.search(q, app.gps, withTomTom, partial); } catch (e) { res = []; }
     if (my !== seq) return;
+    draw(res, true, q, withTomTom);
+  };
+  const draw = (res, final, q, withTomTom = false) => {
     items = res;
-    const offer = !withTomTom && !items.length && q.length >= 3 && TT.canSearchTomTom();
+    const offer = final && !withTomTom && !items.length && q.length >= 3 && TT.canSearchTomTom();
     list.innerHTML = items.map((r, i) => `<div data-i="${i}">${r.own === 'fav' ? '★ ' : r.own === 'recent' ? '🕘 ' : ''}${esc(r.name)}${r.km != null ? ` <span class="muted small">${fmtNum(r.km, r.km < 10 ? 1 : 0)} km</span>` : ''}</div>`).join('')
       + (offer ? `<div data-tt="1" class="muted">🔍 ${S.uiLang === 'en' ? 'Nothing found – search with TomTom' : 'Nichts gefunden – mit TomTom suchen'}</div>` : '')
-      + (withTomTom && !items.length ? `<div class="muted">${S.uiLang === 'en' ? 'Nothing found' : 'Nichts gefunden'}</div>` : '');
-    list.classList.toggle('on', items.length > 0 || offer || withTomTom);
+      + (final && withTomTom && !items.length ? `<div class="muted">${S.uiLang === 'en' ? 'Nothing found' : 'Nichts gefunden'}</div>` : '');
+    list.classList.toggle('on', items.length > 0 || offer || (final && withTomTom));
   };
   // Enter ohne Treffer: gezielt TomTom fragen
   input.addEventListener('keyup', e => { if (e.key === 'Enter' && !items.length && TT.canSearchTomTom() && input.value.trim().length >= 3) run(true); });

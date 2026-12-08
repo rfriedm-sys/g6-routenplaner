@@ -26,9 +26,14 @@ async function getJSON(url, opts, name) {
 const ll = p => `${p.lat.toFixed(6)},${p.lon.toFixed(6)}`;
 
 // ---------- Suche ----------
+// Photon ist kostenlos, aber manchmal sehr langsam: höchstens 3,5 s warten; nach einem Aussetzer 5 min nicht mehr fragen
+let photonDownUntil = 0;
 async function photonSearch(q, near) {
+  if (Date.now() < photonDownUntil) return [];
   const u = `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=7&lang=de${near ? `&lat=${near.lat}&lon=${near.lon}` : ''}`;
-  const j = await getJSON(u, {}, 'Photon');
+  let j;
+  try { j = await getJSON(u, { signal: AbortSignal.timeout(3500) }, 'Photon'); }
+  catch (e) { photonDownUntil = Date.now() + 5 * 60000; throw e; }
   return j.features.map(f => {
     const p = f.properties;
     return { name: [p.name, p.street && (p.street + (p.housenumber ? ' ' + p.housenumber : '')), p.postcode, p.city, p.country].filter(Boolean).join(', '), lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0] };
@@ -77,17 +82,24 @@ export async function placeDetails(item) {
   if (!c) throw new Error('Keine Koordinaten');
   return { ...item, lat: c[1], lon: c[0], addr: item.name };
 }
-export async function search(q, near, allowTomTom = true) {
+// onPartial(liste): Zwischenstand, sobald eine Quelle geantwortet hat – eigene Orte sofort, dann TomTom, dann Photon.
+// So bremst ein langsamer Dienst die Vorschläge nicht aus.
+export async function search(q, near, allowTomTom = true, onPartial) {
   if (!q || q.length < 2) return [];
   const own = ownPlaces(q);
-  const [tt, ph] = await Promise.all([
-    placesSuggest(q, near).catch(e => { console.warn(e.message); return []; }),
-    photonSearch(q, near).catch(e => { console.warn('Photon', e.message); return []; }),
-  ]);
   const norm = s => fold(s).replace(/[^a-z0-9]/g, '').slice(0, 24);
-  const seen = new Set(own.map(x => norm(x.name)));
-  const out = [...own];
-  for (const x of [...tt, ...ph]) { const k = norm(x.name); if (seen.has(k)) continue; seen.add(k); out.push(x); }
+  let tt = [], ph = [];
+  const merged = () => {
+    const seen = new Set(own.map(x => norm(x.name))), out = [...own];
+    for (const x of [...tt, ...ph]) { const k = norm(x.name); if (seen.has(k)) continue; seen.add(k); out.push(x); }
+    return out;
+  };
+  if (own.length) onPartial?.(merged().slice(0, 10));
+  await Promise.all([
+    placesSuggest(q, near).then(r => { tt = r; onPartial?.(merged().slice(0, 10)); }).catch(e => console.warn(e.message)),
+    photonSearch(q, near).then(r => { ph = r; onPartial?.(merged().slice(0, 10)); }).catch(e => console.warn('Photon', e.message)),
+  ]);
+  const out = merged();
   if (out.length || !allowTomTom || !hasKey() || searchBlocked()) return out.slice(0, 10);
   // letzter Versuch: ältere TomTom-Suche (eigenes, kleines Kontingent)
   try {
@@ -98,21 +110,22 @@ export async function search(q, near, allowTomTom = true) {
   } catch (e) { if (/: 403 /.test(e.message)) blockSearch(); return []; }
 }
 export async function reverse(p) {
-  try {   // Photon zuerst (kostenlos)
-    const j = await getJSON(`https://photon.komoot.io/reverse?lat=${p.lat}&lon=${p.lon}&lang=de`, {}, 'Photon');
-    const x = j.features?.[0]?.properties || {};
-    const s = [x.name, x.street && (x.street + (x.housenumber ? ' ' + x.housenumber : '')), x.city, x.country].filter(Boolean).join(', ');
-    if (s) return s;
-  } catch {}
+  const photon = async () => {   // kostenlos, aber höchstens 3,5 s warten; nach Aussetzer 5 min Pause
+    if (Date.now() < photonDownUntil) return '';
+    try {
+      const j = await getJSON(`https://photon.komoot.io/reverse?lat=${p.lat}&lon=${p.lon}&lang=de`, { signal: AbortSignal.timeout(3500) }, 'Photon');
+      const x = j.features?.[0]?.properties || {};
+      return [x.name, x.street && (x.street + (x.housenumber ? ' ' + x.housenumber : '')), x.city, x.country].filter(Boolean).join(', ');
+    } catch { photonDownUntil = Date.now() + 5 * 60000; return ''; }
+  };
+  const s1 = await photon(); if (s1) return s1;
   if (hasKey() && !searchBlocked()) {
     try {
       const j = await getJSON(`${TT}/search/2/reverseGeocode/${ll(p)}.json?key=${S.tomtomKey}&language=de-DE`, {}, 'TomTom Suche');
       return j.addresses?.[0]?.address?.freeformAddress || ll(p);
     } catch (e) { if (/: 403 .*credit/i.test(e.message)) blockSearch(); }
   }
-  const j = await getJSON(`https://photon.komoot.io/reverse?lat=${p.lat}&lon=${p.lon}&lang=de`, {}, 'Photon');
-  const x = j.features?.[0]?.properties || {};
-  return [x.name, x.street, x.city, x.country].filter(Boolean).join(', ') || ll(p);
+  return ll(p);
 }
 
 // ---------- Verbrauchsmodell ----------
