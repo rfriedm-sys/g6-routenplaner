@@ -10,10 +10,10 @@
    ],
    "kind": "vignette",
    "what": [
-    "Rovinietă – Pflicht auf allen Straßen außerhalb von Orten (Autobahn und DN). Elektroautos zahlen den günstigsten Tarif (wie Euro 6). Nur offiziell kaufen (erovinieta.ro, ghiseul.ro, Tankstellen) – Fremdportale verlangen Aufschläge.",
-    "Rovinietă – required on all roads outside towns (motorways and national roads). EVs pay the lowest rate (like Euro 6). Buy only officially (erovinieta.ro, ghiseul.ro, fuel stations) – third-party sites add surcharges."
+    "Rovinietă – Pflicht auf allen Straßen außerhalb von Orten (Autobahn und DN). Elektroautos zahlen den günstigsten Tarif (wie Euro 6). Offiziell seit Oktober 2026 über etoll.ro (CNAIR), außerdem ghiseul.ro und Tankstellen – Fremdportale verlangen Aufschläge. Die neue Streckenmaut TollRo gilt nur für Lkw über 3,5 t.",
+    "Rovinietă – required on all roads outside towns (motorways and national roads). EVs pay the lowest rate (like Euro 6). Official since October 2026 via etoll.ro (CNAIR), also ghiseul.ro and fuel stations – third-party sites add surcharges. The new distance toll TollRo applies only to trucks over 3.5 t."
    ],
-   "url": "https://www.erovinieta.ro",
+   "url": "https://portal.etoll.ro",
    "checked": "2026-12-08"
   },
   "HUN": {
