@@ -3,7 +3,7 @@
 import { S, save, sanitizeState } from './store.js';
 
 const KEYS = ['access', 'sync', 'tomtomKey', 'ocmKey', 'providers', 'customProviders', 'stationPrices', 'favorites', 'recent', 'plan', 'vehicle', 'warn',
-  'currency', 'homePrice', 'homeCur', 'fx', 'uiLang', 'navLang', 'voice', 'navMap', 'navView', 'useFactor', 'lossPct'];
+  'currency', 'homePrice', 'homeCur', 'fx', 'uiLang', 'navLang', 'voice', 'navMap', 'navView', 'useFactor', 'lossPct', 'vignettes'];
 
 const b64u = bytes => { let s = ''; bytes.forEach(b => s += String.fromCharCode(b)); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
 const unb64u = str => Uint8Array.from(atob(str.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));

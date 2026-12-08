@@ -430,3 +430,11 @@ input,select,textarea{border-radius:8px;background:var(--card2);border-color:var
 .amenity{display:inline-flex;gap:4px;align-items:center;padding:3px 8px;border-radius:999px;background:var(--card2);font-size:13px}
 .setHomeFoot{margin-top:4px;gap:12px}
 #view-settings[data-sec] .setHomeFoot{display:none}
+
+/* v0.15.4: Meine Vignetten */
+.item.vig{grid-template-columns:40px 1fr auto;align-items:start}
+.ccb{display:flex;align-items:center;justify-content:center;width:36px;height:24px;border-radius:5px;background:#2f5bd3;color:#fff;font-size:12px;font-weight:700;margin-top:2px}
+.vigRow{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:6px}
+.vigRow label{margin:0;font-size:13px}
+.vigRow input,.vigRow select{margin-top:3px;min-height:40px;padding:6px 8px}
+@media (max-width:560px){ .vigRow{grid-template-columns:1fr 1fr} .item.vig{grid-template-columns:40px 1fr} .item.vig>.row{grid-column:2} }

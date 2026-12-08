@@ -33,7 +33,34 @@ export const tollsStale = () => Date.now() - new Date(tollsUpdated).getTime() > 
 
 /** Hinweise für eine Route: Länder in Reihenfolge → was nötig ist, ob schon eingetragen gültig */
 export function tollNotes(countries, when = Date.now()) {
-  const valid = S.vignettes || {};
-  return [...new Set(countries)].map(iso => TOLLS[iso] && { iso, ...TOLLS[iso], nameT: tx(TOLLS[iso].name), whatT: tx(TOLLS[iso].what), checked: TOLLS[iso].checked || tollsUpdated, until: valid[iso] || null, ok: !!valid[iso] && new Date(valid[iso] + 'T23:59') >= new Date(when) }).filter(Boolean);
+  return [...new Set(countries)].map(iso => { if (!TOLLS[iso]) return null; const v = vignette(iso);
+    return { iso, ...TOLLS[iso], nameT: tx(TOLLS[iso].name), whatT: tx(TOLLS[iso].what), checked: TOLLS[iso].checked || tollsUpdated, until: v?.until || null, from: v?.from || null,
+      ok: !!v && (!v.from || new Date(v.from + 'T00:00') <= new Date(when)) && new Date(v.until + 'T23:59') >= new Date(when) }; }).filter(Boolean);
 }
-export function setVignette(iso, until) { S.vignettes = { ...(S.vignettes || {}) }; if (until) S.vignettes[iso] = until; else delete S.vignettes[iso]; save(); }
+// Gespeichert je Land: { from: 'JJJJ-MM-TT' (gekauft/gültig ab), until: 'JJJJ-MM-TT', perm: true bei Anmeldung (CZ) }
+// (ältere Fassung: nur das Ablaufdatum als Text – wird hier mit gelesen)
+export function vignette(iso) { const v = (S.vignettes || {})[iso]; return !v ? null : typeof v === 'string' ? { until: v } : v; }
+export function setVignette(iso, until, from) {
+  S.vignettes = { ...(S.vignettes || {}) };
+  if (until) S.vignettes[iso] = { ...(vignette(iso) || {}), until, ...(from !== undefined ? { from } : {}), ...(until === '2099-12-31' ? { perm: true } : {}) };
+  else delete S.vignettes[iso];
+  save();
+}
+export const nameOf = iso => TOLLS[iso] ? tx(TOLLS[iso].name) : iso;
+// Laufzeiten, die es in den Ländern gibt – zum schnellen Ausrechnen des Ablaufdatums aus dem Kaufdatum
+export const DURATIONS = [['1d', ['1 Tag', '1 day']], ['7d', ['7 Tage', '7 days']], ['10d', ['10 Tage', '10 days']], ['30d', ['30 Tage', '30 days']], ['1m', ['1 Monat', '1 month']], ['2m', ['2 Monate', '2 months']], ['3m', ['3 Monate', '3 months']], ['12m', ['12 Monate', '12 months']], ['year', ['Kalenderjahr', 'Calendar year']]];
+export const durName = k => tx((DURATIONS.find(d => d[0] === k) || [0, ['', '']])[1]);
+export function untilFrom(from, dur) {
+  const d = new Date(from + 'T12:00'), n = parseInt(dur, 10);
+  if (dur === 'year') return `${d.getFullYear()}-12-31`;
+  if (/d$/.test(dur)) d.setDate(d.getDate() + n - 1);
+  else { d.setMonth(d.getMonth() + n); d.setDate(d.getDate() - 1); }
+  return d.toISOString().slice(0, 10);
+}
+// Kalendertage bis zum Ablauf (0 = läuft heute ab)
+export const daysLeft = (until, now = Date.now()) => { const d = new Date(now); d.setHours(12, 0, 0, 0); return Math.round((new Date(until + 'T12:00') - d) / 86400000); };
+/** Vignetten, die bald (≤ 14 Tage) ablaufen oder gerade abgelaufen sind (≤ 7 Tage) */
+export function expiring(now = Date.now()) {
+  return Object.keys(S.vignettes || {}).map(iso => ({ iso, ...vignette(iso) })).filter(v => v.until && !v.perm)
+    .map(v => ({ ...v, days: daysLeft(v.until, now) })).filter(v => v.days <= 14 && v.days >= -7);
+}

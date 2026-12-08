@@ -127,6 +127,14 @@ export function sanitizeState(s = state) {
   s.favorites = (Array.isArray(s.favorites) ? s.favorites : []).filter(f => f && Number.isFinite(+f.lat) && Number.isFinite(+f.lon))
     .map(f => ({ ...f, lat: +f.lat, lon: +f.lon, name: str(f.name, 120), addr: f.addr == null ? f.addr : str(f.addr, 200) }));
   for (const k of ['homePrice', 'lossPct']) if (s[k] != null) s[k] = num(s[k]);
+  const dt = v => (/^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined);
+  if (s.vignettes && typeof s.vignettes === 'object') {
+    for (const [k, v] of Object.entries(s.vignettes)) {
+      const o = typeof v === 'string' ? { until: v } : v || {};
+      if (!/^[A-Z]{3}$/.test(k) || !dt(o.until)) { delete s.vignettes[k]; continue; }
+      s.vignettes[k] = { until: o.until, ...(dt(o.from) ? { from: o.from } : {}), ...(o.perm ? { perm: true } : {}) };
+    }
+  } else s.vignettes = {};
   return s;
 }
 
