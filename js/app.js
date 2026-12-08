@@ -14,7 +14,7 @@ import { serverHealth, serverFetch, whoAmI, serverUrl } from './server.js';
 import { VOICES, speakNatural, voiceState } from './voice.js';
 import { applyLang } from './i18n.js';
 
-export const VERSION = '0.15.1';
+export const VERSION = '0.15.2';
 const NEWS = [
   ['0.15', ['Maut und Vignetten: im Fahrplan je Land der Route, mit Kauf-Link und „gültig bis“ (Tschechien: E-Auto-Befreiung anmelden); Erinnerung beim Navigationsstart. Regeln werden monatlich geprüft', 'Ladebuch unter „Mein Verbrauch“: erkennt Laden automatisch – auch nachträglich, wenn die App zu war (z. B. zu Hause über Nacht); Zuhause zum Hausstrompreis; Summen nach Schnelllader/AC/Zuhause und Anbieter; bearbeiten, von Hand eintragen, CSV-Export', 'Am Ladestopp: Restaurant, Imbiss, Café, Einkaufen, WC und Tankstelle in Gehweite (OpenStreetMap)', 'Problem melden: unter Einstellungen – kommt mit technischen Angaben beim Admin an']],
   ['0.14.5', ['„Wohin?“ zeigt nur noch die Favoriten und die letzten 3 Ziele', 'Letztes Ziel entfernen: im „Wohin?“-Fenster lange drücken (knapp 1 s), dann „✕ Entfernen“ antippen', 'Meine Orte: „Alle löschen“ für die zuletzt angefahrenen Ziele (einzeln weiter über ✕)']],

@@ -117,13 +117,14 @@ export class Stats {
   }
   bounds() {
     const d = new Date(); d.setHours(0, 0, 0, 0); const day = 86400000, t = d.getTime();
+    const en = S.uiLang === 'en', loc = en ? 'en-GB' : 'de-DE';
     switch (this.range) {
-      case 'today': return [t, t + day, d.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' })];
-      case 'yesterday': return [t - day, t, new Date(t - day).toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' })];
-      case 'week': { const w = (d.getDay() + 6) % 7; return [t - w * day, t + day, 'diese Woche']; }
-      case 'month': return [new Date(d.getFullYear(), d.getMonth(), 1).getTime(), t + day, d.toLocaleDateString('de-DE', { month: 'long', year: 'numeric' })];
+      case 'today': return [t, t + day, d.toLocaleDateString(loc, { weekday: 'long', day: 'numeric', month: 'long' })];
+      case 'yesterday': return [t - day, t, new Date(t - day).toLocaleDateString(loc, { weekday: 'long', day: 'numeric', month: 'long' })];
+      case 'week': { const w = (d.getDay() + 6) % 7; return [t - w * day, t + day, en ? 'this week' : 'diese Woche']; }
+      case 'month': return [new Date(d.getFullYear(), d.getMonth(), 1).getTime(), t + day, d.toLocaleDateString(loc, { month: 'long', year: 'numeric' })];
       case 'year': return [new Date(d.getFullYear(), 0, 1).getTime(), t + day, String(d.getFullYear())];
-      default: return [0, Infinity, 'gesamt'];
+      default: return [0, Infinity, en ? 'all time' : 'gesamt'];
     }
   }
   render() {
