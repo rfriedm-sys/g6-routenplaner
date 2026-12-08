@@ -31,7 +31,7 @@ async function overpass(q) {
     } catch (e) { last = e.name === 'AbortError' ? new Error('OpenStreetMap antwortet nicht') : e; }
     finally { clearTimeout(to); }
   }
-  throw new Error((last?.message || 'OpenStreetMap nicht erreichbar') + ' – später erneut versuchen');
+  throw new Error((last?.message || (S.uiLang === 'en' ? 'OpenStreetMap not reachable' : 'OpenStreetMap nicht erreichbar')) + (S.uiLang === 'en' ? ' – try again later' : ' – später erneut versuchen'));
 }
 // Hauptquelle: Nominatim (offizielle OpenStreetMap-Ortssuche) – schnell und zuverlässig; höchstens 1 Abfrage je Sekunde,
 // darum Zwischenspeicher und ein einfacher Takt.

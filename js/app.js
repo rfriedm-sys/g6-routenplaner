@@ -16,8 +16,9 @@ import { serverHealth, serverFetch, whoAmI, serverUrl } from './server.js';
 import { VOICES, speakNatural, voiceState } from './voice.js';
 import { applyLang } from './i18n.js';
 
-export const VERSION = '0.16.3';
+export const VERSION = '0.16.4';
 const NEWS = [
+  ['0.16.4', ['Ladebuch: ein Ladevorgang endet erst nach 90 s ohne Laden (oder beim Losfahren) – ein kurzer Aussetzer teilt ihn nicht mehr; zerstückelte Ladungen am selben Ort werden zusammengeführt', 'Ladebuch zeigt kWh im Akku und ungefähr an der Säule (mit Ladeverlusten)', 'Englische Oberfläche vervollständigt: Adressbuch, Mein Verbrauch, Fahrplan, Routenkarten, Navigation, Laden & Tarife, Konto, Problem melden, Hinweise des Planers', 'Abbiegekarte in der App-Sprache (nicht mehr in der Ansage-Sprache)']],
   ['0.16.3', ['Route wieder sichtbar in „Unterwegs“ (ging beim Wechsel auf die Tageskarte verloren) – gefahrenes Stück grau, offene Strecke blau', 'Kein Hängen mehr bei schlechtem Netz: Zeitgrenze für alle Anfragen, Hinweis „Kein Internet“; Navigation läuft nach Neustart mit der gespeicherten Route sofort weiter, auch offline', 'Fahrten und Ladevorgänge überstehen Neustarts und Verbindungsabbrüche; Verbrauch dann aus dem Akkustand – keine Bruchstücke wie 1,5 kWh mehr', 'OBD-Status in der Navigation (live / Werte alt / getrennt) und automatisches Neuverbinden; Live-Werte schneller', 'Vorwärm-Hinweis früher (abhängig von Akku- und Außentemperatur), Kühlmitteltemperatur als Kontrolle', 'Dicht folgende Abbiegungen: „… dann links“ in der Ansage und deutlich in der Anzeige']],
   ['0.16.2', ['Sicherung gleicht jetzt zwischen deinen Geräten ab: beim Öffnen übernimmt jedes Gerät mit deinem Code den neuesten Stand (z. B. Orte und Vignetten vom Mac ins Auto)', 'Fahrten, Verbrauchsstatistik, Ladebuch und eigene Stationspreise beider Geräte werden zusammengeführt – nichts geht verloren', 'Ein älteres Gerät überschreibt nie mehr einen neueren Stand; haben beide geändert, fragt die App']],
   ['0.16.1', ['Routen berechnen startet sofort: kein Warten mehr bis zu 10 s auf ein genaues GPS – für den Start genügt die letzte bzw. ungefähre Position, der Standort wird im Hintergrund aktuell gehalten', 'Hoher Akku am Ziel (z. B. 80 %): der letzte Ladestopp lädt so weit wie nötig, auch über „laden bis“ – keine „nicht durchplanbaren“ Routen mehr, weil 2 % fehlen; knapp verfehlt gibt es einen Hinweis statt Abbruch']],
@@ -596,7 +597,7 @@ export async function plan(opts = {}) {
     let shown = false;
     await Promise.all(idxs.map(async i => {
       app.plans[i] = await planFull(app.routes[i], locs, { ...app.lastOpt, fixed: app.fixed[i], avoid: app.avoid, chargers: opts.reuse ? app.plans[i]?.chargers : null });
-      if (!shown && opts.only == null) { shown = true; app.sel = i; renderAll(); status(`Route ${'ABC'[i]} fertig – weitere werden berechnet …`); }
+      if (!shown && opts.only == null) { shown = true; app.sel = i; renderAll(); status(tl(`Route ${'ABC'[i]} fertig – weitere werden berechnet …`, `Route ${'ABC'[i]} ready – calculating more …`)); }
     }));
     if (opts.only == null) app.sel = bestIndex();
     const n = app.plans.reduce((a, p) => a + (p?.chargers?.length || 0), 0);
@@ -651,19 +652,19 @@ function renderCards() {
     if (!p) return '';
     const fastest = i === bestIndex();
     return `<div class="rcard ${i === app.sel ? 'sel' : ''}" data-i="${i}">
-      <div class="head"><b>Route ${'ABC'[i]}</b>${fastest ? '<span class="badge">Schnellste</span>' : ''}</div>
+      <div class="head"><b>Route ${'ABC'[i]}</b>${fastest ? `<span class="badge">${tl('Schnellste', 'Fastest')}</span>` : ''}</div>
       <div class="big">${fmtDur(p.totalSec)}</div>
       <div class="kv">
-        <span>Strecke</span><span>${fmtNum(p.km, 0)} km</span>
-        <span>Fahrzeit</span><span>${fmtDur(p.driveSec)}</span>
-        <span>Verbrauch</span><span>${fmtNum(p.kWh)} kWh · ${fmtNum(p.kWh / p.km * 100)}/100</span>
-        <span>Verkehr</span><span>${p.delaySec > 60 ? '+' + fmtDur(p.delaySec) + ' Stau' : 'frei'}</span>
-        <span>Ladestopps</span><span>${p.stops.length} · ${fmtDur(p.chargeMin * 60)}</span>
-        <span>Ladekosten</span><span>${p.cost ? money(p.cost) : '–'}</span>
-        <span>Kosten gesamt ≈</span><span>${money(routeCost(p))}</span>
-        <span>Ankunft</span><span>${fmtTime(p.arrival)} · ${p.feasible ? Math.round(p.arriveSoc) + ' %' : '<b class="bad">nicht erreichbar</b>'}</span>
+        <span>${tl('Strecke', 'Distance')}</span><span>${fmtNum(p.km, 0)} km</span>
+        <span>${tl('Fahrzeit', 'Driving time')}</span><span>${fmtDur(p.driveSec)}</span>
+        <span>${tl('Verbrauch', 'Consumption')}</span><span>${fmtNum(p.kWh)} kWh · ${fmtNum(p.kWh / p.km * 100)}/100</span>
+        <span>${tl('Verkehr', 'Traffic')}</span><span>${p.delaySec > 60 ? '+' + fmtDur(p.delaySec) + tl(' Stau', ' jam') : tl('frei', 'clear')}</span>
+        <span>${tl('Ladestopps', 'Charging stops')}</span><span>${p.stops.length} · ${fmtDur(p.chargeMin * 60)}</span>
+        <span>${tl('Ladekosten', 'Charging cost')}</span><span>${p.cost ? money(p.cost) : '–'}</span>
+        <span>${tl('Kosten gesamt ≈', 'Total cost ≈')}</span><span>${money(routeCost(p))}</span>
+        <span>${tl('Ankunft', 'Arrival')}</span><span>${fmtTime(p.arrival)} · ${p.feasible ? Math.round(p.arriveSoc) + ' %' : `<b class="bad">${tl('nicht erreichbar', 'not reachable')}</b>`}</span>
       </div>
-      ${p.feasible ? '' : '<div class="warnbox">Nicht durchplanbar – siehe Hinweise</div>'}
+      ${p.feasible ? '' : `<div class="warnbox">${tl('Nicht durchplanbar – siehe Hinweise', 'Not plannable – see notes')}</div>`}
     </div>`;
   }).join('');
   $$('#routeCards .rcard').forEach(c => c.onclick = () => { app.sel = +c.dataset.i; renderAll(); });
@@ -819,29 +820,29 @@ function renderSchedule() {
   const start = app.locs[0];
   const route = (p.rt2 || p.rt);
   $('#btnNavStart').classList.remove('hidden');
-  let html = `<h2>Fahrplan</h2><div class="row"><a class="btn" target="_blank" href="${gmapsRoute(p)}">In Google Maps öffnen</a></div>`;
+  let html = `<h2>${tl('Fahrplan', 'Schedule')}</h2><div class="row"><a class="btn" target="_blank" href="${gmapsRoute(p)}">${tl('In Google Maps öffnen', 'Open in Google Maps')}</a></div>`;
   html += p.warnings.map(w => `<div class="warnbox">${esc(w)}</div>`).join('');
   html += tollHTML(p, route);
-  html += `<div class="stop"><div class="t">${fmtTime(app.lastOpt.departTime)}</div><div><h3>${esc(start.name || 'Standort des Autos')}</h3><div class="small muted">Start mit ${app.startSoc} %</div></div></div>`;
+  html += `<div class="stop"><div class="t">${fmtTime(app.lastOpt.departTime)}</div><div><h3>${esc(start.name || tl('Standort des Autos', 'Car location'))}</h3><div class="small muted">${tl('Start mit', 'Start with')} ${app.startSoc} %</div></div></div>`;
   p.stops.forEach((s, i) => {
     const c = s.c, opts = [s.target, 60, 65, 70, 75, 80, 85, 90, 95, 100].filter((v, k, a) => a.indexOf(v) === k && v > s.arriveSoc).sort((a, b) => a - b);
     html += `<div class="stop" data-s="${i}"><div class="t">${s.eta ? fmtTime(s.eta) : ''}</div><div>
       <h3><span class="sw" style="background:${c.prov.color}"></span>${i + 1}. ${esc(c.name)}</h3>
       <div class="small muted">${esc(c.address)}</div>
-      <div class="small">${esc(c.prov.name)} · ${Math.round(c.maxKW)} kW · km ${fmtNum(s.offKm, 0)}${c.connectors.length ? ' · ' + c.connectors.length + ' Anschlüsse' : ''} · Quelle ${c.src === 'OCM' ? 'Open Charge Map' : c.src}${S.providers[c.prov.id]?.credit > 0 ? ' · <b class="ok">Guthaben ' + S.providers[c.prov.id].credit + ' ' + (S.providers[c.prov.id].cur || '') + '</b>' : ''}</div>
-      ${s.detourMin > 1 ? `<div class="small">↪ ${fmtNum((c.detourM || 0) / 1000)} km neben der Strecke – Umweg ca. ${Math.round(s.detourMin)} min (in der Zeit enthalten)</div>` : ''}
-      <div>Ankunft <b>${Math.round(s.arriveSoc)} %</b> → laden auf <select data-target="${i}">${opts.map(v => `<option ${v === s.target ? 'selected' : ''}>${v}</option>`).join('')}</select> % · ca. <b>${Math.round(s.min)} min</b></div>
-      <div class="small">${fmtNum(s.kWh)} kWh ≈ ${s.costNative ? money(s.costNative, s.cur) + (s.cur !== S.currency ? ' (' + money(s.cost) + ')' : '') : '– (Preis fehlt)'} · ${s.price ? fmtNum(s.price, 2) + ' ' + s.cur + '/kWh' : ''} <span class="muted">(${esc(s.priceSrc || '')})</span> <button class="btn small" style="margin:0;min-height:32px" data-pe-open="${i}">✎ Preis</button>${isAC(c) ? ' · <b>AC</b> (max. ' + (S.vehicle.acMaxKW || 11) + ' kW)' : ''}</div>
+      <div class="small">${esc(c.prov.name)} · ${Math.round(c.maxKW)} kW · km ${fmtNum(s.offKm, 0)}${c.connectors?.length ? ' · ' + c.connectors.length + tl(' Anschlüsse', ' connectors') : ''} · ${tl('Quelle', 'source')} ${c.src === 'OCM' ? 'Open Charge Map' : c.src}${S.providers[c.prov.id]?.credit > 0 ? ' · <b class="ok">' + tl('Guthaben ', 'Credit ') + S.providers[c.prov.id].credit + ' ' + (S.providers[c.prov.id].cur || '') + '</b>' : ''}</div>
+      ${s.detourMin > 1 ? `<div class="small">↪ ${tl(`${fmtNum((c.detourM || 0) / 1000)} km neben der Strecke – Umweg ca. ${Math.round(s.detourMin)} min (in der Zeit enthalten)`, `${fmtNum((c.detourM || 0) / 1000)} km off the route – detour approx. ${Math.round(s.detourMin)} min (included in the time)`)}</div>` : ''}
+      <div>${tl('Ankunft', 'Arrival')} <b>${Math.round(s.arriveSoc)} %</b> → ${tl('laden auf', 'charge to')} <select data-target="${i}">${opts.map(v => `<option ${v === s.target ? 'selected' : ''}>${v}</option>`).join('')}</select> % · ${tl('ca.', 'approx.')} <b>${Math.round(s.min)} min</b></div>
+      <div class="small">${fmtNum(s.kWh)} kWh ≈ ${s.costNative ? money(s.costNative, s.cur) + (s.cur !== S.currency ? ' (' + money(s.cost) + ')' : '') : tl('– (Preis fehlt)', '– (price missing)')} · ${s.price ? fmtNum(s.price, 2) + ' ' + s.cur + '/kWh' : ''} <span class="muted">(${esc(s.priceSrc || '')})</span> <button class="btn small" style="margin:0;min-height:32px" data-pe-open="${i}">${tl('✎ Preis', '✎ Price')}</button>${isAC(c) ? ' · <b>AC</b> (max. ' + (S.vehicle.acMaxKW || 11) + ' kW)' : ''}</div>
       ${priceEditor(c, i)}
       ${s.eta ? preheatHint(s) : ''}
       <div class="avail" id="av${i}">${slotsHTML(c.avail)}</div>
       <div class="amen small" id="am${i}"></div>
-      ${s.eta && Date.now() < s.eta - 10 * 60000 ? `<div class="small muted">Momentaufnahme – bis zur Ankunft um ${fmtTime(s.eta)} kann sich das ändern.</div>` : ''}
-      <div class="acts"><button class="btn" data-refresh="${i}">Aktualisieren</button><button class="btn" data-alts="${i}">Ausweichlader (${s.alts.length})</button><a class="btn" target="_blank" href="${gmaps(c)}">Google Maps</a><button class="btn" data-avoid="${i}">Diesen Stopp meiden</button></div>
-      <div class="alts hidden" id="alts${i}">${s.alts.map(a => `<div class="alt"><div><b>${esc(a.name)}</b><div class="small muted">${esc(a.prov.name)} · ${Math.round(a.maxKW)} kW · km ${fmtNum(a.offM / 1000, 0)}${a.detourM ? ' · Umweg ' + fmtNum(a.detourM / 1000) + ' km' : ''}${a.avail?.known ? ` · <span class="${a.avail.avail ? 'ok' : 'bad'}">${a.avail.avail}/${a.avail.total} frei</span>` : ''}</div></div><button class="btn" data-use="${a.id}">Nehmen</button></div>`).join('') || '<div class="small muted">Keine anderen Lader in Reichweite.</div>'}</div>
+      ${s.eta && Date.now() < s.eta - 10 * 60000 ? `<div class="small muted">${tl(`Momentaufnahme – bis zur Ankunft um ${fmtTime(s.eta)} kann sich das ändern.`, `Snapshot – this may change by your arrival at ${fmtTime(s.eta)}.`)}</div>` : ''}
+      <div class="acts"><button class="btn" data-refresh="${i}">${tl('Aktualisieren', 'Refresh')}</button><button class="btn" data-alts="${i}">${tl('Ausweichlader', 'Alternatives')} (${s.alts.length})</button><a class="btn" target="_blank" href="${gmaps(c)}">Google Maps</a><button class="btn" data-avoid="${i}">${tl('Diesen Stopp meiden', 'Avoid this stop')}</button></div>
+      <div class="alts hidden" id="alts${i}">${s.alts.map(a => `<div class="alt"><div><b>${esc(a.name)}</b><div class="small muted">${esc(a.prov.name)} · ${Math.round(a.maxKW)} kW · km ${fmtNum(a.offM / 1000, 0)}${a.detourM ? tl(' · Umweg ', ' · detour ') + fmtNum(a.detourM / 1000) + ' km' : ''}${a.avail?.known ? ` · <span class="${a.avail.avail ? 'ok' : 'bad'}">${a.avail.avail}/${a.avail.total} ${tl('frei', 'free')}</span>` : ''}</div></div><button class="btn" data-use="${a.id}">${tl('Nehmen', 'Use')}</button></div>`).join('') || `<div class="small muted">${tl('Keine anderen Lader in Reichweite.', 'No other chargers in range.')}</div>`}</div>
     </div></div>`;
   });
-  html += `<div class="stop"><div class="t">${fmtTime(p.arrival)}</div><div><h3>🏁 ${esc(app.dest.name)}</h3><div class="small muted">${p.feasible ? 'Ankunft mit ' + Math.round(p.arriveSoc) + ' %' : 'Mit diesem Plan nicht erreichbar'}</div></div></div>`;
+  html += `<div class="stop"><div class="t">${fmtTime(p.arrival)}</div><div><h3>🏁 ${esc(app.dest.name)}</h3><div class="small muted">${p.feasible ? tl('Ankunft mit ', 'Arrival with ') + Math.round(p.arriveSoc) + ' %' : tl('Mit diesem Plan nicht erreichbar', 'Not reachable with this plan')}</div></div></div>`;
   box.innerHTML = html;
   fillAmenities(p);
 
@@ -850,9 +851,9 @@ function renderSchedule() {
   box.querySelectorAll('[data-pe-open]').forEach(el => el.onclick = () => $('#pe' + el.dataset.peOpen).classList.toggle('hidden'));
   box.querySelectorAll('[data-pesave]').forEach(el => el.onclick = () => {
     const i = +el.dataset.pesave, c = p.stops[i].c, ed = $('#pe' + i), g = n => ed.querySelector(`[data-pe="${n}"]`).value;
-    if (!+g('price')) return toast('Preis eintragen.');
+    if (!+g('price')) return toast(tl('Preis eintragen.', 'Enter a price.'));
     S.stationPrices[stationKey(c)] = { name: c.name + (c.address ? ', ' + c.address.split(',')[0] : ''), provider: c.prov.id, price: +g('price'), cur: g('cur'), ac: +g('ac') || 0, night: +g('nprice') ? { price: +g('nprice'), from: g('nfrom'), to: g('nto') } : null, updated: Date.now() };
-    save(); toast('Preis für ' + c.name + ' gespeichert'); plan({ keepRoutes: true, only: app.sel, reuse: true });
+    save(); toast(tl('Preis für ' + c.name + ' gespeichert', 'Price for ' + c.name + ' saved')); plan({ keepRoutes: true, only: app.sel, reuse: true });
   });
   box.querySelectorAll('[data-pedel]').forEach(el => el.onclick = () => { delete S.stationPrices[stationKey(p.stops[+el.dataset.pedel].c)]; save(); plan({ keepRoutes: true, only: app.sel, reuse: true }); });
   box.querySelectorAll('[data-alts]').forEach(el => el.onclick = async () => {
@@ -1020,7 +1021,7 @@ function renderSettings() {
   $('#btnVoiceTest').onclick = async () => {
     const txt = S.navLang === 'de' ? 'In 300 Metern rechts abbiegen auf die Strada Caracal.' : 'In 300 metres, turn right onto Strada Caracal. Then, at the roundabout, take the second exit.';
     await speakNatural(txt, () => { const u = new SpeechSynthesisUtterance(txt); u.lang = S.navLang === 'de' ? 'de-DE' : 'en-GB'; speechSynthesis.speak(u); }, 20000);
-    $('#voiceInfo').textContent = voiceState.error ? 'Natürliche Stimme nicht erreichbar (' + voiceState.error + ') – Browser-Stimme verwendet.' : (S.voice.mode === 'cloud' && S.navLang !== 'de' ? 'Natürliche Stimme aktiv.' : 'Browser-Stimme aktiv' + (S.navLang === 'de' ? ' (die natürliche Stimme gibt es nur auf Englisch).' : '.'));
+    $('#voiceInfo').textContent = voiceState.error ? tl('Natürliche Stimme nicht erreichbar (' + voiceState.error + ') – Browser-Stimme verwendet.', 'Natural voice not reachable (' + voiceState.error + ') – using browser voice.') : (S.voice.mode === 'cloud' && S.navLang !== 'de' ? tl('Natürliche Stimme aktiv.', 'Natural voice active.') : tl('Browser-Stimme aktiv', 'Browser voice active') + (S.navLang === 'de' ? tl(' (die natürliche Stimme gibt es nur auf Englisch).', ' (the natural voice is English only).') : '.'));
   };
   $('#inAutoFaster').checked = S.plan.autoFaster !== false; $('#inAutoFaster').onchange = e => { S.plan.autoFaster = e.target.checked; save(); };
   $('#inNavLang').value = S.navLang || 'en'; $('#inNavLang').onchange = e => { S.navLang = e.target.value; save(); toast(S.navLang === 'de' ? 'Ansagen auf Deutsch – gilt ab der nächsten Routenberechnung' : 'Announcements in English – applies from the next route calculation'); };
@@ -1063,7 +1064,7 @@ function renderSettings() {
   };
   $('#inAmpAuto').checked = !!S.ampAuto; $('#inAmpAuto').onchange = e => { S.ampAuto = e.target.checked; save(); if (S.ampAuto) ampRefresh(true); };
   $('#btnAmpNow').onclick = () => ampRefresh(true);
-  $('#ampInfo').textContent = S.ampAt ? `Stand ${new Date(S.ampAt).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })} – typischer Schnellladepreis (Mitte aller Stationen des Anbieters in Rumänien). Ein Preis, den du von Hand änderst, bleibt fest (↺ = wieder automatisch). An der einzelnen Station rechnet die App ohnehin mit deren Live-Preis.` : 'Noch nicht abgerufen.';
+  $('#ampInfo').textContent = S.ampAt ? tl(`Stand ${new Date(S.ampAt).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })} – typischer Schnellladepreis (Mitte aller Stationen des Anbieters in Rumänien). Ein Preis, den du von Hand änderst, bleibt fest (↺ = wieder automatisch). An der einzelnen Station rechnet die App ohnehin mit deren Live-Preis.`, `As of ${new Date(S.ampAt).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' })} – typical fast-charging price (median of the provider's stations in Romania). A price you change by hand stays fixed (↺ = automatic again). At each station the app uses its live price anyway.`) : tl('Noch nicht abgerufen.', 'Not fetched yet.');
   renderStationPrices();
   $('#inLoss').value = S.lossPct; $('#inLoss').onchange = e => { S.lossPct = +e.target.value; save(); };
   $('#inHome').value = S.homePrice; $('#inHome').onchange = e => { S.homePrice = +e.target.value; save(); };
@@ -1073,7 +1074,7 @@ function renderSettings() {
   $('#fxInfo').innerHTML = (S.fx.date && !S.fx.manual ? `${S.fx.src === 'BNR' ? 'BNR-Tageskurs' : 'EZB-Kurs'} vom ${new Date(S.fx.date).toLocaleDateString('de-DE')} · täglich automatisch` : S.fx.manual ? 'von Hand eingetragen – wird beim nächsten BNR-Kurs ersetzt' : 'Standardwert')
     + ' <button class="btn small" id="btnFxNow" style="margin:4px 0 0">Jetzt holen</button>';
   $('#btnFxNow').onclick = async () => { await refreshFx(true); renderSettings(); toast(`1 EUR = ${(+S.fx.RON).toFixed(4)} RON (${S.fx.src || '–'})`); };
-  $('#vehTitle').textContent = 'Fahrzeug: ' + S.vehicle.name;
+  $('#vehTitle').textContent = tl('Fahrzeug: ', 'Vehicle: ') + S.vehicle.name;
   $('#vehForm').innerHTML = VEH.map(([k, l]) => `<div><label>${l}</label><input type="number" step="any" data-v="${k}" value="${S.vehicle[k]}"></div>`).join('');
   $('#vehForm').onchange = e => { const k = e.target.dataset.v; if (k) { S.vehicle[k] = +e.target.value; save(); } };
   $('#inCurve').value = S.vehicle.curve.map(([s, k]) => `${s}:${k}`).join(', ');

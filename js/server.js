@@ -9,7 +9,7 @@ export function serverUrl() {
 export async function serverHealth() {
   const u = await serverUrl(); if (!u) return 'noch nicht eingerichtet';
   try { const j = await (await fetch(u + '/health', { cache: 'no-store' })).json(); return j.ok ? 'ok · ' + u.replace('https://', '') : 'Fehler'; }
-  catch (e) { return 'nicht erreichbar (' + e.message + ')'; }
+  catch (e) { return (S.uiLang === 'en' ? 'not reachable (' : 'nicht erreichbar (') + e.message + ')'; }
 }
 
 // ---- Zugangscode: jede Anfrage an den eigenen Server trägt ihn im Header X-Access ----

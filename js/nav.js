@@ -489,11 +489,11 @@ export class Nav {
       // bestes freies Ausweichziel suchen
       await Promise.allSettled(s.alts.filter(hasLive).slice(0, 6).map(async x => { x.avail = await liveAvail(x); }));
       const alt = s.alts.find(x => x.avail?.known && x.avail.avail >= 1 && x.maxKW >= Math.min(S.plan.minKW, s.c.maxKW));
-      const why = a.oos >= a.total ? 'gestört' : 'alle belegt';
+      const why = a.oos >= a.total ? U('gestört', 'out of order') : U('alle belegt', 'all occupied');
       if (alt) {
         this.say(L(`Achtung: An ${s.c.name} sind ${why}. Ausweichen nach ${alt.name} möglich.`, `Attention: at ${s.c.name} all chargers are ${a.oos >= a.total ? 'out of order' : 'occupied'}. Alternative: ${alt.name}.`));
-        this.banner(`${esc(s.c.name)}: ${why}. Ausweichen nach <b>${esc(alt.name)}</b> (${alt.avail.avail} von ${alt.avail.total} frei, ${Math.round(alt.maxKW)} kW)?`, [['Wechseln', () => this.switchStop(alt)], ['Behalten', () => {}]]);
-      } else this.banner(`${esc(s.c.name)}: ${why}. Kein freier Ausweichlader in der Nähe bekannt.`, [['Neu planen', () => this.replanFromHere('Neu geplant')]]);
+        this.banner(U(`${esc(s.c.name)}: ${why}. Ausweichen nach <b>${esc(alt.name)}</b> (${alt.avail.avail} von ${alt.avail.total} frei, ${Math.round(alt.maxKW)} kW)?`, `${esc(s.c.name)}: ${why}. Switch to <b>${esc(alt.name)}</b> (${alt.avail.avail} of ${alt.avail.total} free, ${Math.round(alt.maxKW)} kW)?`), [[U('Wechseln', 'Switch'), () => this.switchStop(alt)], [U('Behalten', 'Keep'), () => {}]]);
+      } else this.banner(U(`${esc(s.c.name)}: ${why}. Kein freier Ausweichlader in der Nähe bekannt.`, `${esc(s.c.name)}: ${why}. No free alternative charger known nearby.`), [[U('Neu planen', 'Replan'), () => this.replanFromHere(U('Neu geplant', 'Replanned'))]]);
     }
   }
   // Alle 5 min: aktuelle Route mit Verkehr neu bewerten. Gleicher Weg → still übernehmen (neue Zeiten).
@@ -645,7 +645,7 @@ export class Nav {
     const n = this.active && this.nextInstr();
     if (!n) { box.classList.add('hidden'); return; }
     box.classList.remove('hidden');
-    const en = S.navLang !== 'de';
+    const en = S.uiLang === 'en';   // Bildschirmtexte in der App-Sprache (die Anweisung selbst kommt von TomTom in der Ansage-Sprache)
     const dist = n.d < 30 ? `<span>${en ? 'Now' : 'Jetzt'}</span>` : n.d >= 1000 ? `${fmtNum(n.d / 1000, n.d >= 10000 ? 0 : 1)}<small>km</small>` : `${Math.round(n.d / 10) * 10}<small>m</small>`;
     // Fahrspuren: Abschnitt kurz vor dem Manöver
     let lanes = null;
@@ -737,18 +737,18 @@ export class Nav {
     const arr = this.socAt(s.routeOff);
     const a = s.c.avail;
     const total = this.plan.stops.length, idx = total - this.stops.length + 1;
-    el.innerHTML = `<div class="lbl">Nächster Ladestopp (${idx} von ${total})</div>
+    el.innerHTML = `<div class="lbl">${U(`Nächster Ladestopp (${idx} von ${total})`, `Next charging stop (${idx} of ${total})`)}</div>
       <div style="font-size:17px;font-weight:700;margin-top:2px"><span class="sw" style="display:inline-block;width:12px;height:12px;border-radius:50%;background:${s.c.prov.color}"></span> ${esc(s.c.name)}</div>
       <div class="huge">${fmtNum(dKm, dKm < 10 ? 1 : 0)} km</div>
-      <div>${fmtTime(eta)} · Ankunft mit <b>${arr != null ? Math.round(arr) : Math.round(s.arriveSoc)} %</b>${arr == null ? ' <span class="small muted">(Plan)</span>' : ''}</div>
-      <div class="small muted">laden auf ${s.target} % · ca. ${Math.round(s.min)} min · ${Math.round(s.c.maxKW)} kW${this.preheatLead(obd.data.batTMax ?? lastCar()?.batTMax ?? null) ? ` · ❄ vorwärmen ab ${fmtTime(eta - this.preheatLead(obd.data.batTMax ?? lastCar()?.batTMax ?? null) * 60000)}` : ''}</div>
-      ${s.preAt && s.preT0 != null && (obd.data.batTMax ?? null) != null ? `<div class="small ${obd.data.batTMax - s.preT0 >= 2 ? 'ok' : 'warn'}">❄ Akku ${Math.round(s.preT0)} → ${Math.round(obd.data.batTMax)} °C ${obd.data.batTMax - s.preT0 >= 2 ? '↑ wärmt vor' : '… noch nicht wärmer'}</div>` : ''}
-      ${a?.known ? `<div class="${a.avail ? 'ok' : 'bad'}" style="font-size:17px;font-weight:700">${a.avail} von ${a.total} frei <span class="small muted">· ${fmtTime(a.at)}</span></div>` : '<div class="small muted">Belegung unbekannt</div>'}
-      <details class="mt"><summary class="small" style="color:var(--acc)">Alle Stopps bis zum Ziel (${this.stops.length + 1})</summary>${this.stops.map((x, i) => `<div class="small" style="padding:6px 0;border-bottom:1px solid #2a3039"><b>${i + 1}. ${esc(x.c.name)}</b> · km ${fmtNum((x.routeOff - this.offM) / 1000, 0)} · auf ${x.target} %${i === 0 ? '' : ` <button class="btn" style="min-height:32px;padding:2px 8px" data-skip="${i}">entfernen</button>`}</div>`).join('')}<div class="small" style="padding:6px 0">🏁 ${esc(this.dest?.name || '')}</div>
-      <div class="row mt"><a class="btn" target="_blank" href="${gmaps(s.c, this.gps)}">Google Maps</a><button class="btn" id="btnStopAlt">Ausweichlader</button></div></details>`;
-    el.querySelectorAll('[data-skip]').forEach(b => b.onclick = () => { this.stops.splice(+b.dataset.skip, 1); this.reroute('Stopp entfernt'); });
+      <div>${fmtTime(eta)} · ${U('Ankunft mit', 'arrival with')} <b>${arr != null ? Math.round(arr) : Math.round(s.arriveSoc)} %</b>${arr == null ? ` <span class="small muted">(${U('Plan', 'plan')})</span>` : ''}</div>
+      <div class="small muted">${U('laden auf', 'charge to')} ${s.target} % · ${U('ca.', 'approx.')} ${Math.round(s.min)} min · ${Math.round(s.c.maxKW)} kW${this.preheatLead(obd.data.batTMax ?? lastCar()?.batTMax ?? null) ? ` · ❄ ${U('vorwärmen ab', 'precondition from')} ${fmtTime(eta - this.preheatLead(obd.data.batTMax ?? lastCar()?.batTMax ?? null) * 60000)}` : ''}</div>
+      ${s.preAt && s.preT0 != null && (obd.data.batTMax ?? null) != null ? `<div class="small ${obd.data.batTMax - s.preT0 >= 2 ? 'ok' : 'warn'}">❄ ${U('Akku', 'Battery')} ${Math.round(s.preT0)} → ${Math.round(obd.data.batTMax)} °C ${obd.data.batTMax - s.preT0 >= 2 ? U('↑ wärmt vor', '↑ warming up') : U('… noch nicht wärmer', '… not warmer yet')}</div>` : ''}
+      ${a?.known ? `<div class="${a.avail ? 'ok' : 'bad'}" style="font-size:17px;font-weight:700">${U(`${a.avail} von ${a.total} frei`, `${a.avail} of ${a.total} free`)} <span class="small muted">· ${fmtTime(a.at)}</span></div>` : `<div class="small muted">${U('Belegung unbekannt', 'Availability unknown')}</div>`}
+      <details class="mt"><summary class="small" style="color:var(--acc)">${U('Alle Stopps bis zum Ziel', 'All stops to destination')} (${this.stops.length + 1})</summary>${this.stops.map((x, i) => `<div class="small" style="padding:6px 0;border-bottom:1px solid #2a3039"><b>${i + 1}. ${esc(x.c.name)}</b> · km ${fmtNum((x.routeOff - this.offM) / 1000, 0)} · ${U('auf', 'to')} ${x.target} %${i === 0 ? '' : ` <button class="btn" style="min-height:32px;padding:2px 8px" data-skip="${i}">${U('entfernen', 'remove')}</button>`}</div>`).join('')}<div class="small" style="padding:6px 0">🏁 ${esc(this.dest?.name || '')}</div>
+      <div class="row mt"><a class="btn" target="_blank" href="${gmaps(s.c, this.gps)}">Google Maps</a><button class="btn" id="btnStopAlt">${U('Ausweichlader', 'Alternative charger')}</button></div></details>`;
+    el.querySelectorAll('[data-skip]').forEach(b => b.onclick = () => { this.stops.splice(+b.dataset.skip, 1); this.reroute(U('Stopp entfernt', 'Stop removed')); });
     const ba = el.querySelector('#btnStopAlt');
-    if (ba) ba.onclick = () => this.banner('Ausweichlader: ' + s.alts.slice(0, 4).map((x, i) => `<button class="btn" data-alt="${i}">${esc(x.name)} · ${Math.round(x.maxKW)} kW</button>`).join(' '), [['Schließen', () => {}]]) || $('#navBanner').querySelectorAll('[data-alt]').forEach(b => b.onclick = () => { $('#navBanner').classList.add('hidden'); this.switchStop(s.alts[+b.dataset.alt]); });
+    if (ba) ba.onclick = () => this.banner(U('Ausweichlader: ', 'Alternative charger: ') + s.alts.slice(0, 4).map((x, i) => `<button class="btn" data-alt="${i}">${esc(x.name)} · ${Math.round(x.maxKW)} kW</button>`).join(' '), [[U('Schließen', 'Close'), () => {}]]) || $('#navBanner').querySelectorAll('[data-alt]').forEach(b => b.onclick = () => { $('#navBanner').classList.add('hidden'); this.switchStop(s.alts[+b.dataset.alt]); });
   }
   renderStat() {
     const el = $('#navStat'); if (!el) return;
@@ -780,16 +780,16 @@ export class Nav {
     const end = this.cumd[this.cumd.length - 1];
     const charge = this.stops.reduce((a, s) => a + s.min * 60, 0);
     const eta = Date.now() + (this.remainingSec(end) + charge) * 1000;
-    el.innerHTML = `<div class="lbl">Ziel · ${fmtNum((end - this.offM) / 1000, 0)} km</div><div class="val">${fmtTime(eta)}</div><div class="small muted">Ankunft mit ca. ${Math.round(this.plan.arriveSoc)} %${this.ratio && Math.abs(this.ratio - 1) > 0.05 ? ` · Verbrauch ${this.ratio > 1 ? '+' : ''}${Math.round((this.ratio - 1) * 100)} % zum Plan` : ''}</div>`;
+    el.innerHTML = `<div class="lbl">${U('Ziel', 'Destination')} · ${fmtNum((end - this.offM) / 1000, 0)} km</div><div class="val">${fmtTime(eta)}</div><div class="small muted">${U('Ankunft mit ca.', 'Arrival with approx.')} ${Math.round(this.plan.arriveSoc)} %${this.ratio && Math.abs(this.ratio - 1) > 0.05 ? ` · ${U('Verbrauch', 'consumption')} ${this.ratio > 1 ? '+' : ''}${Math.round((this.ratio - 1) * 100)} % ${U('zum Plan', 'vs. plan')}` : ''}</div>`;
   }
   renderTraffic() {
     const el = $('#trafficTile');
     if (!this.active) { el.classList.add('hidden'); return; }
     el.classList.remove('hidden');
     const ahead = (this.route.traffic || []).filter(t => this.cumd[t.to] > this.offM && t.sec >= 60);
-    if (!ahead.length) { el.innerHTML = `<div class="lbl">Verkehr</div><div class="ok" style="font-size:20px;font-weight:700">frei</div>`; return; }
+    if (!ahead.length) { el.innerHTML = `<div class="lbl">${U('Verkehr', 'Traffic')}</div><div class="ok" style="font-size:20px;font-weight:700">${U('frei', 'clear')}</div>`; return; }
     const t = ahead[0];
-    el.innerHTML = `<div class="lbl">Verkehr · ${TT.hasKey() ? 'TomTom' : ''}</div><div class="${t.sec > 600 ? 'bad' : 'warn'}" style="font-size:20px;font-weight:700">${t.cat === 'ROAD_WORK' ? 'Baustelle' : t.cat === 'ROAD_CLOSURE' ? 'Sperrung' : 'Stau'} +${fmtDur(t.sec)}</div><div class="small muted">in ${fmtNum((this.cumd[t.from] - this.offM) / 1000, 1)} km · ${fmtNum((this.cumd[t.to] - this.cumd[t.from]) / 1000, 1)} km lang${ahead.length > 1 ? ` · insgesamt +${fmtDur(ahead.reduce((a, x) => a + x.sec, 0))}` : ''}</div>`;
+    el.innerHTML = `<div class="lbl">${U('Verkehr', 'Traffic')}${TT.hasKey() ? ' · TomTom' : ''}</div><div class="${t.sec > 600 ? 'bad' : 'warn'}" style="font-size:20px;font-weight:700">${t.cat === 'ROAD_WORK' ? U('Baustelle', 'Roadworks') : t.cat === 'ROAD_CLOSURE' ? U('Sperrung', 'Closure') : U('Stau', 'Jam')} +${fmtDur(t.sec)}</div><div class="small muted">${U('in', 'in')} ${fmtNum((this.cumd[t.from] - this.offM) / 1000, 1)} km · ${fmtNum((this.cumd[t.to] - this.cumd[t.from]) / 1000, 1)} ${U('km lang', 'km long')}${ahead.length > 1 ? ` · ${U('insgesamt', 'total')} +${fmtDur(ahead.reduce((a, x) => a + x.sec, 0))}` : ''}</div>`;
   }
 
   // ---------- Lader in der Nähe ----------

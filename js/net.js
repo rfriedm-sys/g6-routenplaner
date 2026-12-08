@@ -3,6 +3,8 @@
 // die Routenberechnung „startet nicht“ und eine Neuberechnung unterwegs blockiert jede weitere.
 // Darum: jede Anfrage ohne eigenes Abbruchsignal bekommt eine Zeitgrenze, Fehler werden verständlich,
 // und der Netzstatus ist für die Anzeige abrufbar.
+import { S } from './store.js';
+const T = (de, en) => (S.uiLang === 'en' ? en : de);
 export const net = new EventTarget();
 net.online = navigator.onLine !== false;
 net.lastFail = 0; net.lastOk = Date.now();
@@ -27,8 +29,8 @@ window.fetch = (input, init = {}) => {
     // einzelner Fehler kann auch ein gestörter Dienst sein – „offline“ erst bei 2 Fehlern ohne Erfolg dazwischen
     net.fails = net.lastOk > net.lastFail ? 1 : (net.fails || 0) + 1; net.lastFail = Date.now();
     if (net.fails >= 2 || navigator.onLine === false) setOnline(false);
-    if (e?.name === 'TimeoutError' || e?.name === 'AbortError') throw new Error('Keine Antwort vom Server (Internet weg?)');
-    if (e instanceof TypeError) throw new Error(navigator.onLine === false ? 'Keine Internetverbindung' : 'Server nicht erreichbar (Internet?)');
+    if (e?.name === 'TimeoutError' || e?.name === 'AbortError') throw new Error(T('Keine Antwort vom Server (Internet weg?)', 'No answer from the server (internet down?)'));
+    if (e instanceof TypeError) throw new Error(navigator.onLine === false ? T('Keine Internetverbindung', 'No internet connection') : T('Server nicht erreichbar (Internet?)', 'Server not reachable (internet?)'));
     throw e;
   });
 };

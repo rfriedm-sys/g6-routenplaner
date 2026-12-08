@@ -4,6 +4,8 @@ import { S, providerOf, tariffOf, personalFactor, toDisplay, toEUR, priceFor, is
 import { officialAlong, attachOfficial } from './official.js';
 import { ampAlong, attachAmp, hasLive, liveAvail, ampCovers } from './ampwhere.js';
 import { hasOCM, searchBlocked, chargersAlong, chargersBySampling, chargersOCM, mergeSources, searchLog, searchStats, availability, route as calcRoute, dist, consumptionAt } from './tomtom.js';
+// Texte in der App-Sprache (Hinweise erscheinen im Fahrplan)
+const W = (de, en) => (S.uiLang === 'en' ? en : de);
 
 export function curveKW(soc) {
   const c = S.vehicle.curve;
@@ -197,27 +199,27 @@ export function planStops(rt, cum, chargers, ctx) {
     if (fx) {
       pick = chargers.find(c => c.id === fx.id) || fx.c;
       if (pick && pick.offM == null) pick = null;
-      if (pick && pick.offM > reachM) warnings.push(`${pick.name}: mit Reserve knapp – Ankunft unter ${P.reserve} %.`);
+      if (pick && pick.offM > reachM) warnings.push(W(`${pick.name}: mit Reserve knapp – Ankunft unter ${P.reserve} %.`, `${pick.name}: tight on reserve – arrival below ${P.reserve} %.`));
     }
     let window = usable.filter(c => c.offM > posM + 15000 && c.offM <= softReachM);
     const ranked = (minKW, win = window) => win.filter(c => c.maxKW >= minKW || c.maxKW === 0)
       .map(c => { const a = arrPct(c); return { c, s: score(c, ctx, softReachM, posM) - Math.max(0, P.reserve - a) * 6 }; })
       .filter(x => arrPct(x.c) >= 4).sort((a, b) => b.s - a.s);
     let r = ranked(P.minKW);
-    if (r.length && arrPct(r[0].c) < P.reserve) warnings.push(`${r[0].c.name}: Ankunft mit ca. ${Math.round(arrPct(r[0].c))} % – knapp unter deiner Reserve von ${P.reserve} %, dafür der bessere Lader.`);
+    if (r.length && arrPct(r[0].c) < P.reserve) warnings.push(W(`${r[0].c.name}: Ankunft mit ca. ${Math.round(arrPct(r[0].c))} % – knapp unter deiner Reserve von ${P.reserve} %, dafür der bessere Lader.`, `${r[0].c.name}: arrival with approx. ${Math.round(arrPct(r[0].c))} % – just below your ${P.reserve} % reserve, but the better charger.`));
     // Kein starker Lader im üblichen Fenster: erst starke Lader auch in den ersten 15 km nehmen (z. B. in der eigenen Stadt
     // beim Losfahren mit wenig Akku) – 300 kW gleich am Anfang ist schneller als 50 kW später.
     if (!r.length) {
       const early = usable.filter(c => c.offM > posM + (stops.length ? 5000 : 0) && c.offM <= softReachM);
       r = ranked(P.minKW, early);
-      if (r.length && r[0].c.offM <= posM + 15000) warnings.push(`${r[0].c.name}: gleich zu Beginn laden – weiter hinten ist in Reichweite kein Lader ab ${P.minKW} kW.`);
+      if (r.length && r[0].c.offM <= posM + 15000) warnings.push(W(`${r[0].c.name}: gleich zu Beginn laden – weiter hinten ist in Reichweite kein Lader ab ${P.minKW} kW.`, `${r[0].c.name}: charge right at the start – further on there is no charger from ${P.minKW} kW in range.`));
     }
-    if (!r.length) { r = ranked(50); if (r.length) warnings.push(`Abschnitt ab km ${Math.round(posM / 1000)}: kein Lader ab ${P.minKW} kW in Reichweite – nehme schwächeren.`); }
+    if (!r.length) { r = ranked(50); if (r.length) warnings.push(W(`Abschnitt ab km ${Math.round(posM / 1000)}: kein Lader ab ${P.minKW} kW in Reichweite – nehme schwächeren.`, `Section from km ${Math.round(posM / 1000)}: no charger from ${P.minKW} kW in range – using a weaker one.`)); }
     if (!r.length && posM === 0) {
       // ganz am Anfang: auch Lader in den ersten 15 km (z. B. noch in der Stadt laden)
       window = usable.filter(c => c.offM <= reachM);
       r = ranked(P.minKW); if (!r.length) r = ranked(50);
-      if (r.length) warnings.push(`Akku reicht nicht bis zum nächsten Schnelllader an der Strecke – Ladestopp gleich am Anfang.`);
+      if (r.length) warnings.push(W('Akku reicht nicht bis zum nächsten Schnelllader an der Strecke – Ladestopp gleich am Anfang.', 'Battery does not reach the next fast charger on the route – charging stop right at the start.'));
     }
     if (!r.length) { r = ranked(0); }
     alts = r.slice(0, 8).map(x => x.c);
@@ -225,11 +227,11 @@ export function planStops(rt, cum, chargers, ctx) {
     if (!pick && kWh - needToEnd >= reserveKWh) {
       // Kein Lader mehr, aber das Ziel ist mit Reserve erreichbar – nur der Wunsch-Akku am Ziel wird knapp verfehlt
       const a = (kWh - needToEnd) / cap * 100;
-      warnings.push(`Ankunft mit ca. ${Math.round(a)} % statt ${P.destSoc} % – auf den letzten km gibt es keinen Lader mehr. Beim letzten Stopp etwas länger laden oder „Akku am Ziel“ senken.`);
+      warnings.push(W(`Ankunft mit ca. ${Math.round(a)} % statt ${P.destSoc} % – auf den letzten km gibt es keinen Lader mehr. Beim letzten Stopp etwas länger laden oder „Akku am Ziel“ senken.`, `Arrival with approx. ${Math.round(a)} % instead of ${P.destSoc} % – no charger on the last km. Charge a little longer at the last stop or lower “Battery at destination”.`));
       return { stops, warnings, feasible: true, arriveSoc: a };
     }
     if (!pick) {
-      warnings.push(`Ab km ${Math.round(posM / 1000)} kein Lader in Reichweite (bis km ${Math.round(reachM / 1000)}). Mehr Akku beim Start, größeren Umweg oder weitere Anbieter zulassen.`);
+      warnings.push(W(`Ab km ${Math.round(posM / 1000)} kein Lader in Reichweite (bis km ${Math.round(reachM / 1000)}). Mehr Akku beim Start, größeren Umweg oder weitere Anbieter zulassen.`, `From km ${Math.round(posM / 1000)} no charger in range (up to km ${Math.round(reachM / 1000)}). More battery at start, a larger detour or more providers needed.`));
       return { stops, warnings, feasible: false, arriveSoc: (kWh - needToEnd) / cap * 100 };
     }
     // Ankunft am Lader
@@ -293,7 +295,7 @@ export async function planFull(rt, waypoints, opt) {
       const [r2] = await calcRoute(all.map(x => x.p), { ...opt, alternatives: 0 });
       plan.rt2 = r2; plan.order = all;
       plan.driveSec = r2.sec; plan.delaySec = r2.delaySec; plan.km = r2.km;
-    } catch (e) { plan.warnings.push('Zeiten mit Ladestopps nicht genau: ' + e.message); }
+    } catch (e) { plan.warnings.push(W('Zeiten mit Ladestopps nicht genau: ', 'Times with charging stops not exact: ') + e.message); }
   }
   if (!plan.driveSec) {
     plan.driveSec = rt.sec + plan.stops.reduce((a, s) => a + (s.c.detourSec || 0), 0);

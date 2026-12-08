@@ -1,6 +1,7 @@
 // Offizielle Ladedaten nach AFIR (Nationale Zugangspunkte). Täglich per GitHub Action nach data/ geladen.
 // Aktuell: Griechenland. Weitere Länder folgen, sobald sie offene Daten veröffentlichen.
 import { dist } from './tomtom.js';
+import { S } from './store.js';
 
 const SETS = [{ cc: 'GR', url: 'data/prices-gr.json', label: 'Griechenland (offiziell)', bbox: [34.7, 19.3, 41.8, 29.7] }];
 const cache = {};
@@ -77,7 +78,7 @@ export async function officialStatus() {
     if (!m) { rows.push(`${s.label}: nicht geladen`); continue; }
     const dc = all.filter(x => x.pd && x.kw >= 100).map(x => x.pd).sort((a, b) => a - b);
     const med = dc.length ? dc[Math.floor(dc.length / 2)].toFixed(2).replace('.', ',') : '–';
-    rows.push(`<b>${s.label}</b>: ${m.count} Stationen mit Preis · Schnelllader ≥ 100 kW typisch ${med} €/kWh · Stand ${new Date(m.updated).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })}`);
+    { const en = S.uiLang === 'en'; rows.push(`<b>${s.label}</b>: ${m.count} ${en ? 'stations with price · DC ≥ 100 kW typically' : 'Stationen mit Preis · Schnelllader ≥ 100 kW typisch'} ${med} €/kWh · ${en ? 'as of' : 'Stand'} ${new Date(m.updated).toLocaleString(en ? 'en-GB' : 'de-DE', { dateStyle: 'short', timeStyle: 'short' })}`); }
   }
   return rows.join('<br>');
 }
