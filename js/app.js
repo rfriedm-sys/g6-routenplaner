@@ -14,8 +14,9 @@ import { serverHealth, serverFetch, whoAmI, serverUrl } from './server.js';
 import { VOICES, speakNatural, voiceState } from './voice.js';
 import { applyLang } from './i18n.js';
 
-export const VERSION = '0.15.2';
+export const VERSION = '0.15.3';
 const NEWS = [
+  ['0.15.3', ['Adresssuche findet wieder Firmen und Geschäfte (z. B. Euvetpet, Holde Agri, Vis Viridis, Agrifarm): neue TomTom-Ortssuche mit eigenem, größerem Kontingent', 'Eigene Orte (★ Favoriten, 🕘 zuletzt) stehen in der Suche ganz oben; Entfernung zu jedem Vorschlag']],
   ['0.15', ['Maut und Vignetten: im Fahrplan je Land der Route, mit Kauf-Link und „gültig bis“ (Tschechien: E-Auto-Befreiung anmelden); Erinnerung beim Navigationsstart. Regeln werden monatlich geprüft', 'Ladebuch unter „Mein Verbrauch“: erkennt Laden automatisch – auch nachträglich, wenn die App zu war (z. B. zu Hause über Nacht); Zuhause zum Hausstrompreis; Summen nach Schnelllader/AC/Zuhause und Anbieter; bearbeiten, von Hand eintragen, CSV-Export', 'Am Ladestopp: Restaurant, Imbiss, Café, Einkaufen, WC und Tankstelle in Gehweite (OpenStreetMap)', 'Problem melden: unter Einstellungen – kommt mit technischen Angaben beim Admin an']],
   ['0.14.5', ['„Wohin?“ zeigt nur noch die Favoriten und die letzten 3 Ziele', 'Letztes Ziel entfernen: im „Wohin?“-Fenster lange drücken (knapp 1 s), dann „✕ Entfernen“ antippen', 'Meine Orte: „Alle löschen“ für die zuletzt angefahrenen Ziele (einzeln weiter über ✕)']],
   ['0.14', ['Parken am Ziel: öffentliche Parkplätze, Parkhäuser und Tiefgaragen aus OpenStreetMap (Nominatim, Ersatz Overpass) – sortiert nach Fußweg, mit Gebühr, Plätzen, Öffnungszeiten und Höhe', 'Filter: Parkhaus/Tiefgarage, kostenlos, mit Ladesäule (Belegung live aus Ampwhere)', '„Hinfahren“ macht den Parkplatz zum Ziel; unter Planen „P Parken“, in der Navigation der P-Knopf', 'In der Navigation erscheinen 3 km vor dem Ziel automatisch P-Symbole auf der Karte']],
@@ -164,12 +165,15 @@ function autocomplete(input, onPick) {
     input._p = null;
     timer = setTimeout(() => run(false), 280);
   });
-  // Beim Tippen nur Photon (kostenlos). Findet das nichts, kann man gezielt TomTom fragen (knappes Kontingent).
+  // Eigene Orte, TomTom Places und OpenStreetMap gleichzeitig; nur die Antwort der letzten Eingabe zählt
+  let seq = 0;
   const run = async withTomTom => {
-    const q = input.value.trim();
-    try { items = await TT.search(q, app.gps, withTomTom); } catch (e) { items = []; }
+    const q = input.value.trim(), my = ++seq;
+    let res; try { res = await TT.search(q, app.gps, withTomTom); } catch (e) { res = []; }
+    if (my !== seq) return;
+    items = res;
     const offer = !withTomTom && !items.length && q.length >= 3 && TT.canSearchTomTom();
-    list.innerHTML = items.map((r, i) => `<div data-i="${i}">${esc(r.name)}</div>`).join('')
+    list.innerHTML = items.map((r, i) => `<div data-i="${i}">${r.own === 'fav' ? '★ ' : r.own === 'recent' ? '🕘 ' : ''}${esc(r.name)}${r.km != null ? ` <span class="muted small">${fmtNum(r.km, r.km < 10 ? 1 : 0)} km</span>` : ''}</div>`).join('')
       + (offer ? `<div data-tt="1" class="muted">🔍 ${S.uiLang === 'en' ? 'Nothing found – search with TomTom' : 'Nichts gefunden – mit TomTom suchen'}</div>` : '')
       + (withTomTom && !items.length ? `<div class="muted">${S.uiLang === 'en' ? 'Nothing found' : 'Nichts gefunden'}</div>` : '');
     list.classList.toggle('on', items.length > 0 || offer || withTomTom);
@@ -180,14 +184,19 @@ function autocomplete(input, onPick) {
     if (!list.classList.contains('on')) return;
     if (e.key === 'ArrowDown') { sel = Math.min(items.length - 1, sel + 1); }
     else if (e.key === 'ArrowUp') { sel = Math.max(0, sel - 1); }
-    else if (e.key === 'Enter') { e.preventDefault(); if (items[Math.max(0, sel)]) { onPick(items[Math.max(0, sel)]); close(); } return; }
+    else if (e.key === 'Enter') { e.preventDefault(); if (items[Math.max(0, sel)]) { pick(items[Math.max(0, sel)]); close(); } return; }
     else return;
     [...list.children].forEach((d, i) => d.classList.toggle('sel', i === sel));
   });
   list.addEventListener('mousedown', e => {
     if (e.target.closest('[data-tt]')) { e.preventDefault(); run(true); return; }
-    const d = e.target.closest('[data-i]'); if (d) { onPick(items[+d.dataset.i]); close(); }
+    const d = e.target.closest('[data-i]'); if (d) { pick(items[+d.dataset.i]); close(); }
   });
+  // TomTom-Vorschläge haben noch keine Koordinaten: beim Auswählen 1× nachladen
+  const pick = async it => {
+    if (it.lat == null) { input.value = it.name; try { it = await TT.placeDetails(it); } catch (e) { toast((S.uiLang === 'en' ? 'Could not load the place: ' : 'Ort konnte nicht geladen werden: ') + e.message); return; } }
+    onPick(it);
+  };
   input.addEventListener('blur', () => setTimeout(close, 200));
 }
 function setStart(p) { app.start = p; $('#inStart').value = p ? p.name : ''; drawMarkers(); }

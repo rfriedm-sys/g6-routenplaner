@@ -34,26 +34,68 @@ async function photonSearch(q, near) {
     return { name: [p.name, p.street && (p.street + (p.housenumber ? ' ' + p.housenumber : '')), p.postcode, p.city, p.country].filter(Boolean).join(', '), lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0] };
   });
 }
+// ---------- Adresssuche ----------
+// 1) eigene Orte (Favoriten, zuletzt angefahren) · 2) TomTom Places Search (neue API, eigenes Kontingent: 10.000 Vorschläge
+// und 5.000 Details im Monat) · 3) Photon (OpenStreetMap). Koordinaten von TomTom erst beim Auswählen (placeDetails).
+const fold = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[ș]/g, 's').replace(/[ț]/g, 't');
+let placesBlockedUntil = 0, placesSession = null, placesSessionAt = 0;
+export const placesBlocked = () => Date.now() < placesBlockedUntil;
+function ownPlaces(q) {
+  const f = fold(q).split(/\s+/).filter(Boolean);
+  const all = [...(S.favorites || []).map(x => ({ ...x, own: 'fav' })), ...(S.recent || []).map(x => ({ ...x, own: 'recent' }))];
+  const seen = new Set();
+  return all.filter(x => { const h = fold(x.name + ' ' + (x.addr || '')); return f.every(w => h.includes(w)); })
+    .filter(x => { const k = x.lat.toFixed(4) + x.lon.toFixed(4); if (seen.has(k)) return false; seen.add(k); return true; })
+    .slice(0, 4).map(x => ({ name: x.name + (x.addr && !x.addr.startsWith(x.name) ? ', ' + x.addr : ''), lat: x.lat, lon: x.lon, own: x.own }));
+}
+async function placesSuggest(q, near) {
+  if (!hasKey() || placesBlocked() || q.length < 3) return [];
+  if (!placesSession || Date.now() - placesSessionAt > 120000) placesSession = crypto.randomUUID?.() || String(Math.random()).slice(2);
+  placesSessionAt = Date.now();
+  const pt = near ? { type: 'point', coordinates: [near.lon, near.lat] } : null;
+  const r = await fetch('https://api.tomtom.com/maps/orbis/places/suggest', {
+    method: 'POST',
+    headers: { 'TomTom-Api-Key': S.tomtomKey, 'TomTom-Api-Version': '3', Attributes: 'results', 'Content-Type': 'application/json', 'Accept-Language': S.uiLang === 'en' ? 'en-GB' : 'de-DE', 'Session-Id': placesSession },
+    body: JSON.stringify({ query: q, maxResults: 7, ...(pt ? { origin: pt, preferences: { geometry: pt } } : {}), filters: { types: ['poi', 'address', 'street', 'area'] } }),
+  });
+  if (r.status === 403 || r.status === 429) { placesBlockedUntil = Date.now() + 30 * 60000; throw new Error('TomTom Places ' + r.status); }
+  if (!r.ok) throw new Error('TomTom Places ' + r.status);
+  const j = await r.json();
+  return (j.results || []).filter(x => x.id && x.more?.operation === 'details').map(x => {
+    const pp = Object.fromEntries((x.more.pathParameters || []).map(p => [p.parameter, p.argument]));
+    return { name: [x.title, ...(x.subtitles || []).slice(0, 2)].filter(Boolean).join(', '), ttType: pp.type, ttId: pp.id, km: x.distanceInMeters != null ? x.distanceInMeters / 1000 : null };
+  });
+}
+/** Koordinaten für einen TomTom-Vorschlag holen (1 Details-Abfrage, erst beim Auswählen) */
+export async function placeDetails(item) {
+  if (item.lat != null) return item;
+  const r = await fetch(`https://api.tomtom.com/maps/orbis/places/details/${encodeURIComponent(item.ttType || 'pois')}/${encodeURIComponent(item.ttId)}`, {
+    headers: { 'TomTom-Api-Key': S.tomtomKey, 'TomTom-Api-Version': '3', Attributes: 'position,title,address', Accept: 'application/json', 'Accept-Language': S.uiLang === 'en' ? 'en-GB' : 'de-DE', ...(placesSession ? { 'Session-Id': placesSession } : {}) },
+  });
+  if (!r.ok) throw new Error('TomTom Places Details ' + r.status);
+  const j = await r.json(), c = j.position?.coordinates;
+  if (!c) throw new Error('Keine Koordinaten');
+  return { ...item, lat: c[1], lon: c[0], addr: item.name };
+}
 export async function search(q, near, allowTomTom = true) {
   if (!q || q.length < 2) return [];
-  // Zuerst Photon (OpenStreetMap, kostenlos) – die TomTom-Suche hat nur 2.500 freie Abfragen im Monat.
-  // TomTom nur, wenn Photon nichts findet (z. B. Firmen, die nicht in OpenStreetMap stehen).
+  const own = ownPlaces(q);
+  const [tt, ph] = await Promise.all([
+    placesSuggest(q, near).catch(e => { console.warn(e.message); return []; }),
+    photonSearch(q, near).catch(e => { console.warn('Photon', e.message); return []; }),
+  ]);
+  const norm = s => fold(s).replace(/[^a-z0-9]/g, '').slice(0, 24);
+  const seen = new Set(own.map(x => norm(x.name)));
+  const out = [...own];
+  for (const x of [...tt, ...ph]) { const k = norm(x.name); if (seen.has(k)) continue; seen.add(k); out.push(x); }
+  if (out.length || !allowTomTom || !hasKey() || searchBlocked()) return out.slice(0, 10);
+  // letzter Versuch: ältere TomTom-Suche (eigenes, kleines Kontingent)
   try {
-    const r = await photonSearch(q, near);
-    if (r.length) return r;
-  } catch (e) { console.warn('Photon', e.message); }
-  if (allowTomTom && hasKey() && !searchBlocked()) {
-    try {
-      const u = new URL(`${TT}/search/2/search/${encodeURIComponent(q)}.json`);
-      u.search = new URLSearchParams({ key: S.tomtomKey, typeahead: 'true', limit: '7', language: 'de-DE', ...(near ? { lat: near.lat, lon: near.lon } : {}) });
-      const j = await getJSON(u, {}, 'TomTom Suche');
-      return j.results.map(r => ({
-        name: r.poi?.name ? `${r.poi.name}, ${r.address.freeformAddress}` : r.address.freeformAddress + (r.address.country ? ', ' + r.address.country : ''),
-        lat: r.position.lat, lon: r.position.lon,
-      }));
-    } catch (e) { if (/: 403 .*credit/i.test(e.message)) blockSearch(); console.warn('TomTom Suche → Photon', e.message); }
-  }
-  return [];
+    const u = new URL(`${TT}/search/2/search/${encodeURIComponent(q)}.json`);
+    u.search = new URLSearchParams({ key: S.tomtomKey, typeahead: 'true', limit: '7', language: 'de-DE', ...(near ? { lat: near.lat, lon: near.lon } : {}) });
+    const j = await getJSON(u, {}, 'TomTom Suche');
+    return j.results.map(r => ({ name: r.poi?.name ? `${r.poi.name}, ${r.address.freeformAddress}` : r.address.freeformAddress + (r.address.country ? ', ' + r.address.country : ''), lat: r.position.lat, lon: r.position.lon }));
+  } catch (e) { if (/: 403 /.test(e.message)) blockSearch(); return []; }
 }
 export async function reverse(p) {
   try {   // Photon zuerst (kostenlos)
