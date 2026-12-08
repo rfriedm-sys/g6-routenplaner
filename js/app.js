@@ -15,8 +15,9 @@ import { serverHealth, serverFetch, whoAmI, serverUrl } from './server.js';
 import { VOICES, speakNatural, voiceState } from './voice.js';
 import { applyLang } from './i18n.js';
 
-export const VERSION = '0.16';
+export const VERSION = '0.16.1';
 const NEWS = [
+  ['0.16.1', ['Routen berechnen startet sofort: kein Warten mehr bis zu 10 s auf ein genaues GPS – für den Start genügt die letzte bzw. ungefähre Position, der Standort wird im Hintergrund aktuell gehalten', 'Hoher Akku am Ziel (z. B. 80 %): der letzte Ladestopp lädt so weit wie nötig, auch über „laden bis“ – keine „nicht durchplanbaren“ Routen mehr, weil 2 % fehlen; knapp verfehlt gibt es einen Hinweis statt Abbruch']],
   ['0.16', ['Automatische Sicherung aller Daten (Einstellungen, Adressbuch, Vignetten, Ladebuch, Fahrten) verschlüsselt auf deinem Server, gebunden an deinen Zugangscode – nach gelöschtem Browser-Speicher holt der persönliche Link oder der Code alles zurück (Einstellungen → Konto & Geräte)', 'Navigation startet deutlich schneller: Lader und Blitzer werden über ein Raster der Route zugeordnet statt über alle Routenpunkte, die Karte wird nur einmal gezeichnet', 'Kartenbibliothek wird schon beim App-Start im Hintergrund geladen und bleibt über Updates gespeichert']],
   ['0.15.6', ['Vignetten: Datum lässt sich jetzt auch von Hand eintippen – das Jahr springt nicht mehr auf einen falschen Wert, unfertige Eingaben werden nicht gespeichert', 'Gewählte Laufzeit wird gemerkt: Kaufdatum ändern rechnet das Ablaufdatum neu', 'Kauf-Links geprüft: Rumänien jetzt etoll.ro (neue offizielle CNAIR-Plattform), Schweiz e-vignette.ch, Tschechien edalnice.gov.cz, Moldau evinieta.gov.md neu']],
   ['0.15.4', ['Meine Vignetten (Einstellungen → Fahrzeug & OBD): je Land Kaufdatum, Laufzeit und Ablauf – Laufzeit wählen rechnet das Ablaufdatum aus; Erinnerung 14 Tage vor Ablauf; gilt automatisch im Fahrplan', 'Vignetten werden jetzt auch zwischen deinen Geräten abgeglichen']],
@@ -510,12 +511,27 @@ $('#btnSocAuto').onclick = () => { $('#inSoc')._auto = true; updateCarInfo(); };
 $('#inSoc').oninput = () => { $('#inSoc')._auto = false; };
 
 // ---------------- GPS ----------------
+const setGps = p => (app.gps = { lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy, heading: p.coords.heading, t: Date.now() });
 export function gpsOnce() {
   return new Promise(res => {
     if (!navigator.geolocation) return res(null);
-    navigator.geolocation.getCurrentPosition(p => { app.gps = { lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy, heading: p.coords.heading }; res(app.gps); }, () => res(app.gps), { enableHighAccuracy: true, timeout: 10000, maximumAge: 20000 });
+    navigator.geolocation.getCurrentPosition(p => res(setGps(p)), () => res(app.gps), { enableHighAccuracy: true, timeout: 10000, maximumAge: 20000 });
   });
 }
+// Für die Planung genügt eine ungefähre Startposition: nie länger als ~2,5 s warten.
+// Reihenfolge: Position der letzten 3 min → frische Messung (bis 2,5 s) → grobe/ältere Position des Browsers → letzte bekannte
+export function quickPos(maxWait = 2500) {
+  if (app.gps?.t && Date.now() - app.gps.t < 180000) return Promise.resolve(app.gps);
+  return new Promise(res => {
+    let done = false; const fin = v => { if (!done) { done = true; res(v); } };
+    if (!navigator.geolocation) return fin(app.gps || null);
+    navigator.geolocation.getCurrentPosition(p => fin(setGps(p)), () => {}, { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 });
+    navigator.geolocation.getCurrentPosition(p => { if (!app.gps) setGps(p); }, () => {}, { enableHighAccuracy: false, timeout: maxWait, maximumAge: 3600000 });
+    setTimeout(() => fin(app.gps || null), maxWait);
+  });
+}
+// Standort im Hintergrund aktuell halten, damit „Routen berechnen“ sofort loslegen kann
+try { navigator.geolocation?.watchPosition(setGps, () => {}, { enableHighAccuracy: true, maximumAge: 30000 }); } catch {}
 
 // ---------------- Planen ----------------
 function drawMarkers() {
@@ -539,7 +555,7 @@ export async function plan(opts = {}) {
     import('./ampwhere.js').then(A => A.ampPrefetch([app.start, app.gps, nav.gps, app.dest, ...app.vias])).catch(() => {});
     // frische Position aus der Navigation nehmen statt neu zu messen
     const fresh = nav.gps && Date.now() - (nav.gps.t || 0) < 120000 ? nav.gps : null;
-    const start = app.start || fresh || (await gpsOnce()) || lastCar()?.pos;
+    const start = app.start || fresh || (await quickPos()) || lastCar()?.pos;
     if (!start) throw new Error('Kein Startpunkt (GPS aus?). Bitte Start eintragen.');
     const locs = [start, ...app.vias.filter(Boolean), app.dest];
     const socIn = +$('#inSoc').value;

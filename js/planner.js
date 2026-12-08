@@ -222,6 +222,12 @@ export function planStops(rt, cum, chargers, ctx) {
     if (!r.length) { r = ranked(0); }
     alts = r.slice(0, 8).map(x => x.c);
     if (!pick) pick = alts[0];
+    if (!pick && kWh - needToEnd >= reserveKWh) {
+      // Kein Lader mehr, aber das Ziel ist mit Reserve erreichbar – nur der Wunsch-Akku am Ziel wird knapp verfehlt
+      const a = (kWh - needToEnd) / cap * 100;
+      warnings.push(`Ankunft mit ca. ${Math.round(a)} % statt ${P.destSoc} % – auf den letzten km gibt es keinen Lader mehr. Beim letzten Stopp etwas länger laden oder „Akku am Ziel“ senken.`);
+      return { stops, warnings, feasible: true, arriveSoc: a };
+    }
     if (!pick) {
       warnings.push(`Ab km ${Math.round(posM / 1000)} kein Lader in Reichweite (bis km ${Math.round(reachM / 1000)}). Mehr Akku beim Start, größeren Umweg oder weitere Anbieter zulassen.`);
       return { stops, warnings, feasible: false, arriveSoc: (kWh - needToEnd) / cap * 100 };
@@ -235,6 +241,10 @@ export function planStops(rt, cum, chargers, ctx) {
     let target = Math.min(P.chargeTo, Math.ceil(remain / cap * 100));
     // Reicht auch volles Laden nicht bis zum Ziel, kommt ohnehin noch ein Stopp: dann nur im schnellen Bereich laden (bis 80 %)
     if (remain / cap * 100 > P.chargeTo) target = Math.min(P.chargeTo, 80);
+    // Hoher Wunsch-Akku am Ziel (nahe/über „laden bis“): der letzte Stopp darf dafür über das Ladelimit laden,
+    // sonst ist das Ziel nie erreichbar oder es braucht unnötige Zusatzstopps
+    const remainPct = Math.ceil(remain / cap * 100);
+    if (remainPct > P.chargeTo && remainPct <= 100 && P.destSoc >= P.chargeTo - 15) target = remainPct;
     target = Math.max(target, Math.ceil(arriveSoc + 10));
     if (fx?.target) target = fx.target;
     target = Math.min(100, target);
