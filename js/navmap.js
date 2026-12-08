@@ -47,7 +47,7 @@ export function loadMapLibre() {
   if (mlLoading) return mlLoading;
   mlLoading = new Promise((res, rej) => {
     const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = 'vendor/maplibre/maplibre-gl.css'; document.head.appendChild(css);
-    const s = document.createElement('script'); s.src = 'vendor/maplibre/maplibre-gl.js'; s.onload = res; s.onerror = rej; document.head.appendChild(s);
+    const s = document.createElement('script'); s.src = 'vendor/maplibre/maplibre-gl.js'; s.onload = res; s.onerror = e => { mlLoading = null; s.remove(); rej(e); }; document.head.appendChild(s);
   });
   return mlLoading;
 }

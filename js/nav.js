@@ -114,8 +114,7 @@ export class Nav {
     this.t3 = setInterval(() => this.trafficCheck(), 300000);
     setTimeout(() => this.availCheck(), 5000);
     clearInterval(this.t4); this.t4 = setInterval(() => this.updateCountry(), 180000);
-    this.updateCountry(); this.loadCams();
-    if (this.map) this.drawRoute();
+    this.updateCountry(); this.loadCams();   // Karte ist schon in setRoute gezeichnet
     this.arrivedDest = false; this.parkTried = false; this.parkList = null; this.saveResume();
     clearTimeout(this.socT); this.socT = setTimeout(() => this.askSoc(), 90000);
     this.say(p.stops.length ? L(`Navigation gestartet. Erster Ladestopp: ${p.stops[0].c.name}.`, `Navigation started. First charging stop: ${p.stops[0].c.name}.`) : L('Navigation gestartet.', 'Navigation started.'));
@@ -145,7 +144,40 @@ export class Nav {
     this.projectCams();
     this.drawRoute();
   }
+  // Raster über die Routenpunkte (~1 km Zellen): „nächster Punkt der ganzen Route“ sucht nur in der Umgebung
+  // statt über alle (oft 30 000+) Punkte – sonst kostet das Zeichnen von Ladern/Blitzern im Auto-Browser Sekunden
+  buildGrid() {
+    const g = new Map(), pts = this.route.points;
+    for (let i = 0; i < pts.length; i++) { const k = Math.floor(pts[i].lat * 100) * 100000 + Math.floor(pts[i].lon * 100); const a = g.get(k); if (a) a.push(i); else g.set(k, [i]); }
+    this.grid = g; this.gridFor = this.route; this.offCache = new Map();
+  }
+  nearestAll(p) {
+    if (this.gridFor !== this.route) this.buildGrid();
+    const pts = this.route.points, cosL = Math.cos(p.lat * Math.PI / 180), la = Math.floor(p.lat * 100), lo = Math.floor(p.lon * 100);
+    let best = -1, bd = Infinity;
+    for (let r = 0; r <= 15; r++) {
+      for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+        const a = this.grid.get((la + dy) * 100000 + lo + dx); if (!a) continue;
+        for (const i of a) { const ey = pts[i].lat - p.lat, ex = (pts[i].lon - p.lon) * cosL, q = ex * ex + ey * ey; if (q < bd) { bd = q; best = i; } }
+      }
+      // erst aufhören, wenn der nächste Ring sicher weiter weg ist als der beste Treffer (Zelle 0,01°, in Ost-West um cos(Breite) schmaler)
+      if (best >= 0 && r * 0.01 * Math.min(1, cosL) > Math.sqrt(bd)) return best;
+    }
+    return best >= 0 ? best : this.nearestScan(p, 0, pts.length - 1);
+  }
+  // Routen-Position (Meter ab Start) eines Orts – je Route gemerkt
+  offOf(p) {
+    if (this.gridFor !== this.route) this.buildGrid();
+    const k = p.id ?? `${p.lat},${p.lon}`; let v = this.offCache.get(k);
+    if (v === undefined) { v = this.cumd[this.nearestAll(p)]; this.offCache.set(k, v); }
+    return v;
+  }
   nearest(p, from, to) {
+    if (from <= 0 && to >= this.route.points.length - 1) return this.nearestAll(p);
+    return this.nearestScan(p, from, to);
+  }
+  nearestScan(p, from, to) {
     let best = from, bd = Infinity; const cosL = Math.cos(p.lat * Math.PI / 180), pts = this.route.points;
     for (let i = Math.max(0, from); i <= Math.min(pts.length - 1, to); i++) {
       const dy = pts[i].lat - p.lat, dx = (pts[i].lon - p.lon) * cosL, q = dx * dx + dy * dy;
@@ -172,7 +204,7 @@ export class Nav {
   // Schnelllader entlang der nächsten 80 km mit freien Punkten und Ampelfarbe
   drawChargers() {
     const cs = (this.plan?.chargers || []).filter(c => c.maxKW >= Math.min(S.plan.minKW, 100) && !this.stops.some(s => s.c.id === c.id));
-    const ahead = cs.map(c => ({ c, off: this.cumd[this.nearest(c, 0, this.route.points.length - 1)] }))
+    const ahead = cs.map(c => ({ c, off: this.offOf(c) }))
       .filter(x => x.off > this.offM - 500 && x.off < this.offM + 80000).sort((a, b) => a.off - b.off).slice(0, 25);
     for (const { c } of ahead) {
       const a = c.avail, cls = !a?.known ? 'unk' : a.oos >= a.total ? 'bad' : a.avail === 0 ? 'busy' : 'ok';

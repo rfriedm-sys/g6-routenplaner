@@ -10,12 +10,14 @@ import { officialStatus } from './official.js';
 import { makeLink, checkImport } from './transfer.js';
 import { hasLive, liveAvail } from './ampwhere.js';
 import { startSync, push as syncPush, pull as syncPull, newSyncId, syncState } from './sync.js';
+import { startBackup, backupNow, restore as backupRestore, restoreIfFresh, backupState } from './backup.js';
 import { serverHealth, serverFetch, whoAmI, serverUrl } from './server.js';
 import { VOICES, speakNatural, voiceState } from './voice.js';
 import { applyLang } from './i18n.js';
 
-export const VERSION = '0.15.6';
+export const VERSION = '0.16';
 const NEWS = [
+  ['0.16', ['Automatische Sicherung aller Daten (Einstellungen, Adressbuch, Vignetten, Ladebuch, Fahrten) verschlüsselt auf deinem Server, gebunden an deinen Zugangscode – nach gelöschtem Browser-Speicher holt der persönliche Link oder der Code alles zurück (Einstellungen → Konto & Geräte)', 'Navigation startet deutlich schneller: Lader und Blitzer werden über ein Raster der Route zugeordnet statt über alle Routenpunkte, die Karte wird nur einmal gezeichnet', 'Kartenbibliothek wird schon beim App-Start im Hintergrund geladen und bleibt über Updates gespeichert']],
   ['0.15.6', ['Vignetten: Datum lässt sich jetzt auch von Hand eintippen – das Jahr springt nicht mehr auf einen falschen Wert, unfertige Eingaben werden nicht gespeichert', 'Gewählte Laufzeit wird gemerkt: Kaufdatum ändern rechnet das Ablaufdatum neu', 'Kauf-Links geprüft: Rumänien jetzt etoll.ro (neue offizielle CNAIR-Plattform), Schweiz e-vignette.ch, Tschechien edalnice.gov.cz, Moldau evinieta.gov.md neu']],
   ['0.15.4', ['Meine Vignetten (Einstellungen → Fahrzeug & OBD): je Land Kaufdatum, Laufzeit und Ablauf – Laufzeit wählen rechnet das Ablaufdatum aus; Erinnerung 14 Tage vor Ablauf; gilt automatisch im Fahrplan', 'Vignetten werden jetzt auch zwischen deinen Geräten abgeglichen']],
   ['0.15.3', ['Adresssuche findet wieder Firmen und Geschäfte (z. B. Euvetpet, Holde Agri, Vis Viridis, Agrifarm): neue TomTom-Ortssuche mit eigenem, größerem Kontingent', 'Eigene Orte (★ Favoriten, 🕘 zuletzt) stehen in der Suche ganz oben; Entfernung zu jedem Vorschlag']],
@@ -887,7 +889,9 @@ async function activateAccess(code, quiet) {
     const me = await whoAmI(code);
     S.access = { code, name: me.name, admin: !!me.admin, state: '' }; save();
     if (!quiet) toast((S.uiLang === 'en' ? 'Access activated: ' : 'Zugang aktiviert: ') + me.name);
-    ampRefresh(false); renderAccess(); return true;
+    ampRefresh(false); renderAccess();
+    if (await restoreIfFresh()) afterRestore(); else backupNow().catch(() => {});
+    return true;
   } catch (e) { toast(e.code === 'blocked' ? 'Dieser Zugang ist gesperrt.' : 'Zugangscode ungültig: ' + e.message); return false; }
 }
 function renderAccess() {
@@ -947,7 +951,22 @@ document.addEventListener('click', async e => {
   history.replaceState(null, '', location.pathname + location.search);
   await activateAccess(m[1]);
 })();
+function renderBackup() {
+  const el = $('#backupStatus'); if (!el) return;
+  const t = backupState.at || S.backupT;
+  el.innerHTML = !S.access?.code ? `<b class="warn">${tl('Aus – erst Zugangscode eingeben', 'Off – enter your access code first')}</b>`
+    : `<b class="${backupState.status.startsWith('Fehler') || backupState.status.includes('fehlgeschlagen') ? 'bad' : 'ok'}">${backupState.status && !backupState.status.startsWith('gesichert') ? esc(backupState.status) : tl('Aktiv', 'On')}</b> · ${t ? tl('zuletzt gesichert ', 'last backup ') + new Date(t).toLocaleString(S.uiLang === 'en' ? 'en-GB' : 'de-DE', { dateStyle: 'short', timeStyle: 'short' }) : tl('noch keine Sicherung', 'no backup yet')}`;
+  $('#myLinkRow').classList.toggle('hidden', !S.access?.code);
+}
+$('#btnBackupNow').onclick = async () => { try { await backupNow(true); toast(tl('Gesichert', 'Backed up')); } catch (e) { toast(e.message); } renderBackup(); };
+$('#btnBackupRestore').onclick = async e => {
+  const b = e.currentTarget;
+  if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = tl('Wirklich? Ersetzt die Daten hier', 'Sure? Replaces data here'); b.classList.add('end'); setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = tl('Aus Sicherung wiederherstellen', 'Restore from backup'); b.classList.remove('end'); } }, 4000); return; }
+  try { if (await backupRestore()) afterRestore(); else toast(tl('Noch keine Sicherung vorhanden', 'No backup yet')); } catch (er) { toast(er.message); }
+};
+$('#btnMyLink').onclick = async () => { const l = inviteLink(S.access.code); try { await navigator.clipboard.writeText(l); toast(tl('Persönlicher Link kopiert – gut aufbewahren (z. B. Lesezeichen, Passwort-Manager)', 'Personal link copied – keep it safe (bookmark, password manager)'), 6000); } catch { prompt('Link', l); } };
 function renderSync() {
+  renderBackup();
   serverHealth().then(h => { const el = $('#serverStatus'); if (el) el.innerHTML = '<b>Server:</b> ' + esc(h); });
   $('#inSyncOn').checked = !!S.sync?.on;
   $('#syncStatus').textContent = S.sync?.on ? (syncState.status || 'eingeschaltet') + (syncState.at ? ' · ' + fmtTime(syncState.at) : '') : 'aus';
@@ -1182,6 +1201,12 @@ setTimeout(async () => {
   try { app.vias = (r.vias || []).filter(Boolean); await app.quickGo({ ...r.dest, vias: app.vias }); } catch (e) { toast(e.message); }
 }, 2500);
 startSync(() => { setUiLang(S.uiLang || 'de'); renderProvChips(); fillLists(); keyHint(); toast('Einstellungen vom anderen Gerät übernommen'); });
+// Sicherung: nach gelöschtem Speicher automatisch zurückholen (neu laden, damit alle Ansichten den Stand zeigen)
+const afterRestore = () => { try { sessionStorage.setItem('g6rp.restored', '1'); } catch {} location.reload(); };
+startBackup(afterRestore);
+// Kartenbibliothek für „Unterwegs“ schon im Hintergrund laden – dann startet die Navigation ohne Wartezeit
+setTimeout(() => { if (S.navMap === 'gl' && S.tomtomKey) import('./navmap.js').then(m => m.loadMapLibre()).catch(() => {}); }, 2500);
+try { if (sessionStorage.getItem('g6rp.restored')) { sessionStorage.removeItem('g6rp.restored'); setTimeout(() => toast(tl('Deine Daten wurden aus der Sicherung zurückgeholt.', 'Your data was restored from the backup.'), 6000), 800); } } catch {}
 checkImport((msg, ok) => { toast(msg); if (ok) { syncPull().catch(() => {}); renderProvChips(); fillLists(); keyHint(); renderSettings(); $('#ver').textContent = 'v' + VERSION + (S.navMap !== 'gl' ? ' · flache Karte' : ''); } });
 window.addEventListener('hashchange', () => checkImport((msg, ok) => { toast(msg); if (ok) location.reload(); }));
 gpsOnce().then(drawMarkers);
