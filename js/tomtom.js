@@ -102,6 +102,7 @@ export async function route(locations, o = {}) {
   });
   p.append('sectionType', 'speedLimit');
   p.append('sectionType', 'lanes');
+  p.append('sectionType', 'country');   // Länder entlang der Route (für Vignetten-Hinweise)
   if (o.maxSpeed) p.set('vehicleMaxSpeed', String(o.maxSpeed));
   if (o.avoidTolls) p.append('avoid', 'tollRoads');
   if (o.avoidMotorways) p.append('avoid', 'motorways');
@@ -126,6 +127,7 @@ export async function route(locations, o = {}) {
       instructions: (r.guidance?.instructions || []).filter(i => !/^WAYPOINT_/.test(i.maneuver || '')).map(i => ({ off: i.routeOffsetInMeters, tsec: i.travelTimeInSeconds, msg: i.message, man: i.maneuver, street: i.street, road: (i.roadNumbers || []).join(' '), lat: i.point.latitude, lon: i.point.longitude, exit: i.exitNumber, sign: i.signpostText, rbExit: i.roundaboutExitNumber, angle: i.turnAngleInDecimalDegrees, junction: i.junctionType, side: i.drivingSide })),
       lanes: (r.sections || []).filter(s => s.sectionType === 'LANES' && s.lanes?.length).map(s => ({ from: s.startPointIndex, to: s.endPointIndex, lanes: s.lanes.map(l => ({ dirs: l.directions || [], follow: l.follow || null })) })),
       limits: (r.sections || []).filter(s => s.sectionType === 'SPEED_LIMIT' && s.maxSpeedLimitInKmh).map(s => ({ from: s.startPointIndex, to: s.endPointIndex, kmh: s.maxSpeedLimitInKmh })),
+      countries: (r.sections || []).filter(s => s.sectionType === 'COUNTRY' && s.countryCode).map(s => s.countryCode),
       traffic: (r.sections || []).filter(s => s.sectionType === 'TRAFFIC').map(s => ({ from: s.startPointIndex, to: s.endPointIndex, delay: s.effectiveSpeedInKmh, cat: s.simpleCategory, sec: s.delayInSeconds || 0, mag: s.magnitudeOfDelay })),
     };
   });

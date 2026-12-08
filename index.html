@@ -196,8 +196,22 @@
     </details>
   </section>
   <section class="card">
-    <h2>Ladevorgänge</h2>
-    <div id="chargeList" class="list"></div>
+    <div class="row"><h2 class="grow" style="margin:0">Ladebuch</h2><button class="btn small" id="btnChCsv" style="margin:0">CSV exportieren</button></div>
+    <div class="small muted" id="chLabel"></div>
+    <div id="chSum" class="statTiles"></div>
+    <div id="chProv" class="small mt"></div>
+    <details class="mt"><summary class="small">+ Ladevorgang von Hand eintragen</summary>
+      <div class="grid3">
+        <div><label>Datum</label><input id="cDate" type="datetime-local"></div>
+        <div><label>Geladen kWh</label><input id="cKWh" type="number" step="0.1"></div>
+        <div><label>Kosten</label><input id="cCost" type="number" step="0.01"></div>
+        <div><label>Währung</label><select id="cCur"><option>RON</option><option>EUR</option></select></div>
+        <div><label>Ort / Station</label><input id="cName" placeholder="z. B. Zuhause, Ionity Pitești"></div>
+        <div><label>max. kW</label><input id="cKW" type="number"></div>
+      </div>
+      <button id="btnAddCharge" class="btn primary mt">Ladevorgang speichern</button>
+    </details>
+    <div id="chargeList" class="list mt"></div>
   </section>
 </main>
 
@@ -212,6 +226,7 @@
     <button class="setTile" data-open="account"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c1.2-3.5 3.8-5 7-5s5.8 1.5 7 5"/></svg><b>Konto &amp; Geräte</b><span id="sum-account"></span></button>
     <button class="setTile" data-open="app"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg><b>Dienste &amp; App</b><span id="sum-app"></span></button>
   </div>
+  <div class="row setHomeFoot"><button class="btn" id="btnReport">Problem melden</button><span class="small muted">Etwas funktioniert nicht? Kurz beschreiben – die technischen Angaben kommen automatisch mit.</span></div>
   <div class="setHead"><button class="btn" id="btnSetBack" aria-label="Zurück zur Übersicht">‹ Einstellungen</button><h2 id="setTitle"></h2></div>
 
   <section class="card" data-sec="app">
@@ -299,6 +314,8 @@
       <div class="row"><input id="inNewTester" placeholder="Name des Testers" style="max-width:260px"><button id="btnNewTester" class="btn primary">+ Tester einladen</button></div>
       <div id="newInvite" class="mt hidden"></div>
       <div style="overflow-x:auto" class="mt"><table class="tbl" id="codeTbl"></table></div>
+      <div class="row mt"><h3 class="grow" style="margin:0">Gemeldete Probleme</h3><button class="btn small" id="btnReports" style="margin:0">Anzeigen</button></div>
+      <div id="reportList" class="list"></div>
     </div>
   </section>
   <section class="card" data-sec="account">
@@ -339,6 +356,16 @@
     <div id="abList" class="list mt"></div>
     <div class="row mt"><h2 class="up grow" style="margin:0">Zuletzt angefahren</h2><button class="btn small" id="abClearRecent" style="margin:0">Alle löschen</button></div>
     <div id="abRecent" class="list"></div>
+  </div>
+</div>
+<div id="reportModal" class="modal hidden">
+  <div class="modalBox">
+    <div class="row"><h2 class="grow" style="margin:0">Problem melden</h2><button class="btn" id="repClose">Schließen</button></div>
+    <label>Was ist passiert? Wo warst du gerade (Planen, Navigation …)?</label>
+    <textarea id="repText" rows="5" style="width:100%" placeholder="z. B. Nach dem Abbiegen hat die Ansage gefehlt, Kreisverkehr bei Pitești"></textarea>
+    <label class="check"><input type="checkbox" id="repInfo" checked> Technische Angaben mitsenden (Version, Bildschirm, Route, letzte Fehlermeldungen – keine Schlüssel)</label>
+    <details class="small muted mt"><summary>Angaben ansehen</summary><pre id="repPreview" style="white-space:pre-wrap;font-size:12px;max-height:200px;overflow:auto"></pre></details>
+    <div class="row mt"><button class="btn primary" id="repSend">Senden</button><span id="repStatus" class="small"></span></div>
   </div>
 </div>
 <div id="parkModal" class="modal hidden">

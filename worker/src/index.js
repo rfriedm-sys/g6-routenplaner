@@ -74,8 +74,25 @@ export default {
       await env.SYNC.put(codeKey(access), JSON.stringify(me));
     }
     if (url.pathname === '/me') return json({ name: me.name, admin: !!me.admin });
+    // Problem melden (alle mit Zugang): Text + technische Angaben, 90 Tage aufbewahrt, höchstens 20 je Code und Stunde
+    if (url.pathname === '/report' && req.method === 'POST') {
+      if (bump(WRITES, 'rep|' + access, 3600e3) > 20) return json({ error: 'Zu viele Meldungen in dieser Stunde' }, 429);
+      const body = await req.json().catch(() => ({}));
+      const text = String(body.text || '').trim().slice(0, 2000); if (!text) return json({ error: 'Text fehlt' }, 400);
+      const id = Date.now().toString(36) + '-' + [...crypto.getRandomValues(new Uint8Array(4))].map(b => b.toString(16).padStart(2, '0')).join('');
+      await env.SYNC.put('report:' + id, JSON.stringify({ id, t: Date.now(), name: me.name, text, info: String(body.info || '').slice(0, 12000) }), { expirationTtl: 90 * 86400 });
+      return json({ ok: true, id });
+    }
     if (url.pathname.startsWith('/admin/')) {
       if (!me.admin) return json({ error: 'nur für Admin' }, 403);
+      if (url.pathname === '/admin/reports' && req.method === 'GET') {
+        const list = await env.SYNC.list({ prefix: 'report:' }); const out = [];
+        for (const k of list.keys.slice(-60)) { const v = await env.SYNC.get(k.name, 'json'); if (v) out.push(v); }
+        return json(out.sort((a, b) => b.t - a.t));
+      }
+      if ((m = url.pathname.match(/^\/admin\/reports\/([a-z0-9-]{6,40})$/)) && req.method === 'POST') {
+        await env.SYNC.delete('report:' + m[1]); return json({ ok: true });
+      }
       if (url.pathname === '/admin/codes' && req.method === 'GET') {
         const list = await env.SYNC.list({ prefix: 'code:' }); const out = [];
         for (const k of list.keys) { const v = await env.SYNC.get(k.name, 'json'); if (v) out.push({ code: k.name.slice(5), ...v }); }

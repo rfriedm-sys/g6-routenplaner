@@ -5,6 +5,7 @@ import { obd } from './obd.js';
 import { Nav } from './nav.js';
 import { Stats } from './stats.js';
 import { applyUiTheme, setThemePos, isDay, onTheme } from './theme.js';
+import { tollNotes, setVignette, tollsUpdated, tollsStale, tollsReady } from './tolls.js';
 import { officialStatus } from './official.js';
 import { makeLink, checkImport } from './transfer.js';
 import { hasLive, liveAvail } from './ampwhere.js';
@@ -13,8 +14,9 @@ import { serverHealth, serverFetch, whoAmI, serverUrl } from './server.js';
 import { VOICES, speakNatural, voiceState } from './voice.js';
 import { applyLang } from './i18n.js';
 
-export const VERSION = '0.14.5';
+export const VERSION = '0.15';
 const NEWS = [
+  ['0.15', ['Maut und Vignetten: im Fahrplan je Land der Route, mit Kauf-Link und „gültig bis“ (Tschechien: E-Auto-Befreiung anmelden); Erinnerung beim Navigationsstart. Regeln werden monatlich geprüft', 'Ladebuch unter „Mein Verbrauch“: erkennt Laden automatisch – auch nachträglich, wenn die App zu war (z. B. zu Hause über Nacht); Zuhause zum Hausstrompreis; Summen nach Schnelllader/AC/Zuhause und Anbieter; bearbeiten, von Hand eintragen, CSV-Export', 'Am Ladestopp: Restaurant, Imbiss, Café, Einkaufen, WC und Tankstelle in Gehweite (OpenStreetMap)', 'Problem melden: unter Einstellungen – kommt mit technischen Angaben beim Admin an']],
   ['0.14.5', ['„Wohin?“ zeigt nur noch die Favoriten und die letzten 3 Ziele', 'Letztes Ziel entfernen: im „Wohin?“-Fenster lange drücken (knapp 1 s), dann „✕ Entfernen“ antippen', 'Meine Orte: „Alle löschen“ für die zuletzt angefahrenen Ziele (einzeln weiter über ✕)']],
   ['0.14', ['Parken am Ziel: öffentliche Parkplätze, Parkhäuser und Tiefgaragen aus OpenStreetMap (Nominatim, Ersatz Overpass) – sortiert nach Fußweg, mit Gebühr, Plätzen, Öffnungszeiten und Höhe', 'Filter: Parkhaus/Tiefgarage, kostenlos, mit Ladesäule (Belegung live aus Ampwhere)', '„Hinfahren“ macht den Parkplatz zum Ziel; unter Planen „P Parken“, in der Navigation der P-Knopf', 'In der Navigation erscheinen 3 km vor dem Ziel automatisch P-Symbole auf der Karte']],
   ['0.13.9', ['Ladeplanung: Wer mit wenig Akku losfährt, bekommt einen starken Lader gleich am Anfang (z. B. 300 kW in der Stadt) statt eines schwachen 50-kW-Laders weiter hinten']],
@@ -282,6 +284,42 @@ $('#btnVia').onclick = () => addVia();
 $('#btnSwap').onclick = () => { const s = app.start, d = app.dest; setStart(d); app.dest = s; $('#inDest').value = s?.name || ''; drawMarkers(); };
 $('#btnBook').onclick = openBook;
 
+// ---------------- Problem melden ----------------
+const errLog = [];
+const logErr = m => { errLog.push(new Date().toTimeString().slice(0, 8) + ' ' + String(m).slice(0, 300)); if (errLog.length > 25) errLog.shift(); };
+addEventListener('error', e => logErr(e.message + (e.filename ? ' @' + e.filename.split('/').pop() + ':' + e.lineno : '')));
+addEventListener('unhandledrejection', e => logErr('Promise: ' + (e.reason?.message || e.reason)));
+{ const ce = console.error.bind(console); console.error = (...a) => { logErr(a.map(x => x?.message || x).join(' ')); ce(...a); }; }
+function reportInfo() {
+  const p = app.plans?.[app.sel], view = document.querySelector('.view.on')?.id;
+  return [`Version ${VERSION} · ${navigator.userAgent}`, `Fenster ${innerWidth}×${innerHeight} · Ansicht ${view} · Sprache ${S.uiLang}/${S.navLang} · Theme ${document.documentElement.dataset.theme}`,
+    `OBD ${obd.connected ? 'verbunden' : 'nicht verbunden'}${obd.data?.soc != null ? ' · SOC ' + obd.data.soc : ''} · GPS ${app.gps ? app.gps.lat.toFixed(3) + ',' + app.gps.lon.toFixed(3) + ' ±' + Math.round(app.gps.acc || 0) + ' m' : '–'}`,
+    `Navigation ${nav.active ? 'aktiv → ' + (nav.dest?.name || '') + ' · noch ' + Math.round(((nav.cumd?.at(-1) || 0) - (nav.offM || 0)) / 1000) + ' km' : 'aus'}`,
+    p ? `Plan: ${app.locs?.[0]?.name || 'Standort'} → ${app.dest?.name} · ${Math.round(p.rt?.km || 0)} km · ${p.stops.length} Stopps (${p.stops.map(s => s.c.name).join(', ')})` : 'Kein Plan',
+    `Einstellungen: minKW ${S.plan.minKW} · Reserve ${S.plan.reserve} · laden bis ${S.plan.chargeTo} · Karte ${S.navMap} · TomTom-Suche ${TT.searchBlocked() ? 'aufgebraucht' : 'ok'}`,
+    'Letzte Fehler:', ...(errLog.length ? errLog : ['keine'])].join('\n');
+}
+$('#btnReport').onclick = () => { $('#reportModal').classList.remove('hidden'); $('#repPreview').textContent = reportInfo(); $('#repStatus').textContent = ''; $('#repText').focus(); };
+$('#repClose').onclick = () => $('#reportModal').classList.add('hidden');
+$('#repSend').onclick = async () => {
+  const text = $('#repText').value.trim(); if (!text) return toast(tl('Bitte kurz beschreiben.', 'Please describe briefly.'));
+  $('#repSend').disabled = true; $('#repStatus').textContent = tl('Sende …', 'Sending …');
+  try {
+    const r = await serverFetch('/report', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, info: $('#repInfo').checked ? reportInfo() : '' }) });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'Fehler ' + r.status);
+    $('#repText').value = ''; $('#reportModal').classList.add('hidden'); toast(tl('Danke! Meldung ist angekommen.', 'Thanks! Report received.'));
+  } catch (e) { $('#repStatus').textContent = e.message; } finally { $('#repSend').disabled = false; }
+};
+async function loadReports() {
+  $('#reportList').innerHTML = '<div class="small muted">…</div>';
+  try {
+    const r = await serverFetch('/admin/reports'); const list = await r.json();
+    $('#reportList').innerHTML = list.map(x => `<div class="item"><span class="cdot" style="background:var(--warn)"></span><div><b>${esc(x.name)}</b> · ${new Date(x.t).toLocaleString('de-DE')}<div style="white-space:pre-wrap">${esc(x.text)}</div>${x.info ? `<details class="small muted"><summary>Technische Angaben</summary><pre style="white-space:pre-wrap;font-size:12px">${esc(x.info)}</pre></details>` : ''}</div><button class="btn" data-repdel="${esc(x.id)}" aria-label="Erledigt">✓</button></div>`).join('') || '<div class="small muted">Keine Meldungen.</div>';
+    $$('#reportList [data-repdel]').forEach(b => b.onclick = async () => { await serverFetch('/admin/reports/' + b.dataset.repdel, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }); loadReports(); });
+  } catch (e) { $('#reportList').innerHTML = `<div class="bad small">${esc(e.message)}</div>`; }
+}
+$('#btnReports').onclick = loadReports;
+
 // ---------------- Parken am Ziel ----------------
 const park = { list: [], filter: 'all', center: null, inNav: false };
 export async function openParking(inNav = false) {
@@ -488,7 +526,7 @@ $('#btnClear').onclick = () => {
 
 // ---------------- Darstellung ----------------
 const RCOL = ['#4c8dff', '#9aa0a6', '#9aa0a6'];
-function renderAll() { renderCards(); renderMap(); renderChart(); renderSchedule(); }
+export function renderAll() { renderCards(); renderMap(); renderChart(); renderSchedule(); }
 // Kosten der ganzen Fahrt: Ladestopps zum Stationspreis + übrige Energie zum Strompreis zu Hause (+ Ladeverluste)
 function routeCost(p) {
   const charged = p.stops.reduce((a, s) => a + (s.kWh || 0), 0);
@@ -612,6 +650,45 @@ function preheatHint(s) {
   const on = s.eta - 25 * 60000;
   return `<div class="small">❄ Akku vorwärmen: um <b>${fmtTime(on)}</b> einschalten (ca. 25 min vor Ankunft${bat != null ? ', Akku jetzt ' + Math.round(bat) + ' °C' : ''}) – dann lädt er von Anfang an schnell.</div>`;
 }
+// Vignetten und Maut für die Länder der Route
+function tollHTML(p, route) {
+  if (!route?.countries?.length) return '';
+  const notes = tollNotes(route.countries, app.lastOpt?.departTime || Date.now()); if (!notes.length) return '';
+  const today = new Date().toISOString().slice(0, 10);
+  return `<div class="tolls"><h3>${tl('Maut und Vignetten', 'Tolls and vignettes')}</h3>` + notes.map(n => {
+    const need = n.kind === 'vignette' || n.kind === 'exempt';
+    const state = !need ? `<span class="muted">${tl('Maut an der Strecke', 'pay on the road')}</span>`
+      : n.ok ? `<span class="ok">✓ ${n.kind === 'exempt' ? tl('angemeldet', 'registered') : tl('gültig bis', 'valid until')} ${n.kind === 'exempt' ? '' : new Date(n.until).toLocaleDateString(S.uiLang === 'en' ? 'en-GB' : 'de-DE')}</span>`
+      : `<span class="warn">${n.kind === 'exempt' ? tl('Befreiung anmelden!', 'Register exemption!') : tl('Vignette nötig', 'Vignette needed')}</span>`;
+    return `<div class="toll"><b>${n.cc}</b><div><div><b>${esc(n.nameT)}</b> · ${state}</div><div class="small muted">${esc(n.whatT)}</div>
+      ${need ? `<div class="row small" style="margin-top:6px;gap:6px">${n.url ? `<a class="btn small" style="margin:0" target="_blank" rel="noopener" href="${n.url}">${n.kind === 'exempt' ? tl('Anmelden', 'Register') : tl('Kaufen', 'Buy')} ↗</a>` : ''}
+        ${n.kind === 'exempt' ? `<label class="check" style="margin:0"><input type="checkbox" data-vig="${n.iso}" data-perm="1" ${n.ok ? 'checked' : ''}> ${tl('ist angemeldet', 'is registered')}</label>`
+        : `<label style="margin:0">${tl('gültig bis', 'valid until')}</label><input type="date" data-vig="${n.iso}" min="${today}" value="${n.until || ''}" style="max-width:170px;min-height:38px;padding:4px 8px">`}</div>` : ''}</div></div>`;
+  }).join('') + `<div class="small ${tollsStale() ? 'warn' : 'muted'}">${tl('Regeln Stand', 'Rules as of')} ${new Date(tollsUpdated).toLocaleDateString(S.uiLang === 'en' ? 'en-GB' : 'de-DE')}${tollsStale() ? tl(' – älter als 6 Monate, bitte auf den offiziellen Seiten prüfen', ' – older than 6 months, please check the official sites') : tl(' · wird monatlich geprüft; maßgeblich sind die offiziellen Seiten', ' · checked monthly; the official sites are authoritative')}</div></div>`;
+}
+tollsReady.then(() => { if (app.plans?.length) renderSchedule(); });
+document.addEventListener('change', e => {
+  const el = e.target.closest('[data-vig]'); if (!el) return;
+  setVignette(el.dataset.vig, el.dataset.perm ? (el.checked ? '2099-12-31' : '') : el.value);
+  renderSchedule();
+});
+// Was gibt es am Ladestopp? (lädt im Hintergrund, verzögert die Planung nicht)
+async function fillAmenities(p) {
+  if (!p?.stops?.length) return;
+  const A = await import('./amenities.js');
+  let res; try { res = await A.amenitiesAt(p.stops.map(s => s.c)); } catch { return; }
+  if (app.plans[app.sel] !== p) return;
+  const L = { food: ['Restaurant', 'Restaurant'], fast: ['Imbiss', 'Fast food'], cafe: ['Café', 'Café'], shop: ['Einkaufen', 'Shop'], wc: ['WC', 'WC'], fuel: ['Tankstelle', 'Fuel station'] };
+  res.forEach((r, i) => {
+    const el = $('#am' + i); if (!el) return;
+    const parts = ['food', 'fast', 'cafe', 'shop', 'wc', 'fuel'].filter(k => r[k].length).map(k => {
+      const n = r[k][0]; const lbl = tl(...L[k]);
+      return `<span class="amenity" title="${esc(r[k].slice(0, 5).map(x => (x.name || lbl) + ' · ' + x.d + ' m').join('\n'))}">${lbl}${r[k].length > 1 ? ' ' + r[k].length : ''}${n.name ? ` <span class="muted">(${esc(n.name.slice(0, 22))}${r[k].length > 1 ? ' …' : ''}, ${n.d} m)</span>` : ` <span class="muted">${n.d} m</span>`}</span>`;
+    });
+    if (r.wcAtFuel) parts.push(`<span class="amenity">${tl('WC an der Tankstelle', 'WC at fuel station')}</span>`);
+    el.innerHTML = parts.length ? `<b>${tl('In Gehweite', 'Within walking distance')}:</b> ` + parts.join(' ') : `<span class="muted">${tl('In Gehweite nichts eingetragen (OpenStreetMap).', 'Nothing listed within walking distance (OpenStreetMap).')}</span>`;
+  });
+}
 function renderSchedule() {
   const p = app.plans[app.sel]; const box = $('#schedule');
   if (!p) { box.classList.add('hidden'); $('#btnNavStart').classList.add('hidden'); return; }
@@ -621,6 +698,7 @@ function renderSchedule() {
   $('#btnNavStart').classList.remove('hidden');
   let html = `<h2>Fahrplan</h2><div class="row"><a class="btn" target="_blank" href="${gmapsRoute(p)}">In Google Maps öffnen</a></div>`;
   html += p.warnings.map(w => `<div class="warnbox">${esc(w)}</div>`).join('');
+  html += tollHTML(p, route);
   html += `<div class="stop"><div class="t">${fmtTime(app.lastOpt.departTime)}</div><div><h3>${esc(start.name || 'Standort des Autos')}</h3><div class="small muted">Start mit ${app.startSoc} %</div></div></div>`;
   p.stops.forEach((s, i) => {
     const c = s.c, opts = [s.target, 60, 65, 70, 75, 80, 85, 90, 95, 100].filter((v, k, a) => a.indexOf(v) === k && v > s.arriveSoc).sort((a, b) => a - b);
@@ -634,6 +712,7 @@ function renderSchedule() {
       ${priceEditor(c, i)}
       ${s.eta ? preheatHint(s) : ''}
       <div class="avail" id="av${i}">${slotsHTML(c.avail)}</div>
+      <div class="amen small" id="am${i}"></div>
       ${s.eta && Date.now() < s.eta - 10 * 60000 ? `<div class="small muted">Momentaufnahme – bis zur Ankunft um ${fmtTime(s.eta)} kann sich das ändern.</div>` : ''}
       <div class="acts"><button class="btn" data-refresh="${i}">Aktualisieren</button><button class="btn" data-alts="${i}">Ausweichlader (${s.alts.length})</button><a class="btn" target="_blank" href="${gmaps(c)}">Google Maps</a><button class="btn" data-avoid="${i}">Diesen Stopp meiden</button></div>
       <div class="alts hidden" id="alts${i}">${s.alts.map(a => `<div class="alt"><div><b>${esc(a.name)}</b><div class="small muted">${esc(a.prov.name)} · ${Math.round(a.maxKW)} kW · km ${fmtNum(a.offM / 1000, 0)}${a.detourM ? ' · Umweg ' + fmtNum(a.detourM / 1000) + ' km' : ''}${a.avail?.known ? ` · <span class="${a.avail.avail ? 'ok' : 'bad'}">${a.avail.avail}/${a.avail.total} frei</span>` : ''}</div></div><button class="btn" data-use="${a.id}">Nehmen</button></div>`).join('') || '<div class="small muted">Keine anderen Lader in Reichweite.</div>'}</div>
@@ -641,6 +720,7 @@ function renderSchedule() {
   });
   html += `<div class="stop"><div class="t">${fmtTime(p.arrival)}</div><div><h3>🏁 ${esc(app.dest.name)}</h3><div class="small muted">${p.feasible ? 'Ankunft mit ' + Math.round(p.arriveSoc) + ' %' : 'Mit diesem Plan nicht erreichbar'}</div></div></div>`;
   box.innerHTML = html;
+  fillAmenities(p);
 
   box.querySelectorAll('[data-target]').forEach(el => el.onchange = () => setTarget(+el.dataset.target, +el.value));
   box.querySelectorAll('[data-avoid]').forEach(el => el.onclick = () => avoidStop(+el.dataset.avoid));

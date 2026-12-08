@@ -120,6 +120,11 @@ export class Nav {
     clearTimeout(this.socT); this.socT = setTimeout(() => this.askSoc(), 90000);
     this.say(p.stops.length ? L(`Navigation gestartet. Erster Ladestopp: ${p.stops[0].c.name}.`, `Navigation started. First charging stop: ${p.stops[0].c.name}.`) : L('Navigation gestartet.', 'Navigation started.'));
     this.render(); this.center();
+    // Vignetten-Erinnerung: Länder der Route, für die noch nichts als gültig eingetragen ist
+    import('./tolls.js').then(T => {
+      const miss = T.tollNotes(this.route.countries || []).filter(n => (n.kind === 'vignette' || n.kind === 'exempt') && !n.ok);
+      if (miss.length) this.banner(U(`Vignette prüfen: <b>${miss.map(n => n.nameT).join(', ')}</b>${miss.some(n => n.kind === 'exempt') ? ' (Tschechien: Befreiung anmelden)' : ''} – Kauf-Links im Fahrplan unter „Planen“.`, `Check vignette: <b>${miss.map(n => n.nameT).join(', ')}</b>${miss.some(n => n.kind === 'exempt') ? ' (Czechia: register exemption)' : ''} – purchase links in the schedule under “Plan”.`), [['OK', () => {}]]);
+    }).catch(() => {});
   }
   stop() {
     clearResume(); clearTimeout(this.socT);
