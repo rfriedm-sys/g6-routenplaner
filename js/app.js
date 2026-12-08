@@ -1,3 +1,4 @@
+import './net.js';   // zuerst: Zeitgrenze und Netzstatus für alle Anfragen
 import { S, save, PROVIDERS, allProviders, addProvider, priceFor, stationKey, isAC, providerOf, tariffOf, personalFactor, DEFAULTS, CURRENCIES, money, refreshFx, toDisplay } from './store.js';
 import * as TT from './tomtom.js';
 import { planFull, socProfile, chargeMinutes, stopCost } from './planner.js';
@@ -15,8 +16,9 @@ import { serverHealth, serverFetch, whoAmI, serverUrl } from './server.js';
 import { VOICES, speakNatural, voiceState } from './voice.js';
 import { applyLang } from './i18n.js';
 
-export const VERSION = '0.16.2';
+export const VERSION = '0.16.3';
 const NEWS = [
+  ['0.16.3', ['Route wieder sichtbar in „Unterwegs“ (ging beim Wechsel auf die Tageskarte verloren) – gefahrenes Stück grau, offene Strecke blau', 'Kein Hängen mehr bei schlechtem Netz: Zeitgrenze für alle Anfragen, Hinweis „Kein Internet“; Navigation läuft nach Neustart mit der gespeicherten Route sofort weiter, auch offline', 'Fahrten und Ladevorgänge überstehen Neustarts und Verbindungsabbrüche; Verbrauch dann aus dem Akkustand – keine Bruchstücke wie 1,5 kWh mehr', 'OBD-Status in der Navigation (live / Werte alt / getrennt) und automatisches Neuverbinden; Live-Werte schneller', 'Vorwärm-Hinweis früher (abhängig von Akku- und Außentemperatur), Kühlmitteltemperatur als Kontrolle', 'Dicht folgende Abbiegungen: „… dann links“ in der Ansage und deutlich in der Anzeige']],
   ['0.16.2', ['Sicherung gleicht jetzt zwischen deinen Geräten ab: beim Öffnen übernimmt jedes Gerät mit deinem Code den neuesten Stand (z. B. Orte und Vignetten vom Mac ins Auto)', 'Fahrten, Verbrauchsstatistik, Ladebuch und eigene Stationspreise beider Geräte werden zusammengeführt – nichts geht verloren', 'Ein älteres Gerät überschreibt nie mehr einen neueren Stand; haben beide geändert, fragt die App']],
   ['0.16.1', ['Routen berechnen startet sofort: kein Warten mehr bis zu 10 s auf ein genaues GPS – für den Start genügt die letzte bzw. ungefähre Position, der Standort wird im Hintergrund aktuell gehalten', 'Hoher Akku am Ziel (z. B. 80 %): der letzte Ladestopp lädt so weit wie nötig, auch über „laden bis“ – keine „nicht durchplanbaren“ Routen mehr, weil 2 % fehlen; knapp verfehlt gibt es einen Hinweis statt Abbruch']],
   ['0.16', ['Automatische Sicherung aller Daten (Einstellungen, Adressbuch, Vignetten, Ladebuch, Fahrten) verschlüsselt auf deinem Server, gebunden an deinen Zugangscode – nach gelöschtem Browser-Speicher holt der persönliche Link oder der Code alles zurück (Einstellungen → Konto & Geräte)', 'Navigation startet deutlich schneller: Lader und Blitzer werden über ein Raster der Route zugeordnet statt über alle Routenpunkte, die Karte wird nur einmal gezeichnet', 'Kartenbibliothek wird schon beim App-Start im Hintergrund geladen und bleibt über Updates gespeichert']],
@@ -876,6 +878,10 @@ function gmapsRoute(p) {
 // ---------------- OBD-Anzeige ----------------
 function obdChip(level, text) { const c = $('#obdChip'); c.className = 'chip ' + (level || '') + (!obd.connected && obd.supported && level !== 'ok' ? ' cta' : ''); $('#obdText').textContent = text; }
 if (!obd.connected && obd.supported) $('#obdChip').classList.add('cta');
+// OBD-Chip: veraltete Werte sichtbar machen (verbunden, aber nichts Neues mehr)
+setInterval(() => { if (obd.connected && obd.age != null && obd.age > 10) obdChip('warn', tl(`OBD: Werte ${Math.round(obd.age)} s alt`, `OBD: data ${Math.round(obd.age)} s old`)); }, 3000);
+// Internet-Status oben anzeigen
+import('./net.js').then(({ net }) => { const upd = () => $('#netChip').classList.toggle('hidden', net.online); net.addEventListener('change', upd); upd(); });
 $('#obdChip').onclick = () => obd.connected ? showView('settings', 'vehicle') : obd.connect(true);
 obd.addEventListener('status', e => obdChip(e.detail.level === 'ok' ? 'ok' : e.detail.level === 'bad' ? 'bad' : 'warn', e.detail.msg.length > 28 ? e.detail.msg.slice(0, 28) + '…' : e.detail.msg));
 obd.addEventListener('data', e => {
@@ -1211,8 +1217,25 @@ $('#inTheme').onchange = e => { S.theme = e.target.value; save(); applyUiTheme()
 setUiLang(S.uiLang || 'de');
 // Navigation fortsetzen, wenn die Seite während einer Fahrt neu geladen wurde (Auto aus/an, Browser neu)
 setTimeout(async () => {
-  const { readResume } = await import('./nav.js'); const r = readResume(); if (!r || !r.dest) return;
+  const { readResume, loadResumePlan } = await import('./nav.js'); const r = readResume(); if (!r || !r.dest) return;
   toast(S.uiLang === 'en' ? 'Resuming navigation …' : 'Navigation wird fortgesetzt …');
+  // gespeicherte Route da → sofort weiter, ganz ohne Internet (Funkloch, Browser neu gestartet)
+  const rp = loadResumePlan();
+  if (rp && rp.dest && Math.abs(rp.dest.lat - r.dest.lat) < 1e-5 && Math.abs(rp.dest.lon - r.dest.lon) < 1e-5) {
+    try {
+      setStart(null); app.vias = (rp.vias || []).filter(Boolean); renderVias(); setDest(rp.dest);
+      // Diagramm-Werte nicht gespeichert (groß) – aus der Route neu rechnen, geht ohne Netz
+      const P = await import('./planner.js');
+      rp.plan.cum = P.cumulative(rp.plan.rt, rp.lastOpt?.tempC ?? app.tempC ?? 15, rp.plan.factor ?? 1);
+      app.routes = [rp.plan.rt]; app.plans = [rp.plan]; app.fixed = [[]]; app.sel = 0; app.avoid = new Set();
+      app.startSoc = rp.startSoc ?? r.soc; if (rp.lastOpt) app.lastOpt = rp.lastOpt;
+      if (!$('#inSoc').value) $('#inSoc').value = Math.round(obd.data.soc ?? r.soc ?? 0) || '';
+      try { renderAll(); } catch (e) { console.warn(e); }
+      await nav.start(); showView('nav');
+      toast(tl('Navigation fortgesetzt (gespeicherte Route)', 'Navigation resumed (saved route)'));
+      return;
+    } catch (e) { console.error(e); }
+  }
   for (let i = 0; i < 16 && obd.data.soc == null; i++) await new Promise(res => setTimeout(res, 500));   // kurz auf OBD warten
   if (!$('#inSoc').value) $('#inSoc').value = Math.round(obd.data.soc ?? r.soc ?? 0) || '';
   try { app.vias = (r.vias || []).filter(Boolean); await app.quickGo({ ...r.dest, vias: app.vias }); } catch (e) { toast(e.message); }

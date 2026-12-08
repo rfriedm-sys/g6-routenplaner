@@ -16,6 +16,7 @@
 <header class="top">
   <div class="brand">EV <b>Routeplaner</b> <small id="ver"></small></div>
   <button id="obdChip" class="chip" title="OBD-Adapter verbinden"><span class="dot"></span><span id="obdText">OBD verbinden</span></button>
+  <span id="netChip" class="chip bad hidden" title="Keine Internetverbindung – Route, Verkehr und Belegung sind nicht aktuell"><span class="dot"></span><span>Kein Internet</span></span>
   <button id="btnLang" class="chip" title="Deutsch / English">EN</button>
   <span id="tripChip" class="chip ghost hidden">● Fahrt wird erfasst</span>
   <nav class="tabs">
@@ -130,6 +131,7 @@
       <div class="navTR">
         <div class="pill speed"><span id="tSpeed" class="v">–</span><span class="u">km/h</span><span id="tLimit"></span></div>
         <button class="pill soc" id="socPill" style="border:0;font:inherit;cursor:pointer"><span id="tSoc" class="v">–</span><span id="tBat" class="u"></span></button>
+        <button id="navStat" class="pill tiny stat" style="border:0;font:inherit;cursor:pointer"></button>
         <div id="nextPill" class="pill next hidden"></div>
         <div class="pill tiny"><span id="navClock">--:--</span> · <span id="navGps">GPS …</span></div>
         <div id="tRadar" class="pill tiny hidden"></div>

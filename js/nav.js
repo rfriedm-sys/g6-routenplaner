@@ -3,6 +3,7 @@ import { S, save, priceFor } from './store.js';
 import * as TT from './tomtom.js';
 import { planFull } from './planner.js';
 import { obd } from './obd.js';
+import { net } from './net.js';
 import { $, $$, esc, fmtTime, fmtDur, fmtNum, toast, gmaps } from './util.js';
 import { slotsHTML, lastCar, addVia, showView, plan as planAgain } from './app.js';
 import { maneuverSVG, signpost, lanesHTML, roadShield } from './maneuver.js';
@@ -11,7 +12,17 @@ import { LeafletNavMap, GLNavMap, loadMapLibre } from './navmap.js';
 import { isDay, setThemePos, onTheme } from './theme.js';
 const L = (de, en) => (S.navLang === 'de' ? de : en);   // Sprache der Ansagen
 const U = (de, en) => (S.uiLang === 'en' ? en : de);    // Sprache der Bildschirmtexte
-export function clearResume() { try { localStorage.removeItem('g6rp.resume'); } catch {} }
+export function clearResume() { try { localStorage.removeItem('g6rp.resume'); localStorage.removeItem('g6rp.resumePlan'); } catch {} }
+// Laufende Route lokal sichern, damit die Navigation nach einem Neuladen ohne Internet weiterläuft
+const packRt = rt => { const pk = []; for (const p of rt.points) pk.push(Math.round(p.lat * 1e5), Math.round(p.lon * 1e5)); return { ...rt, points: undefined, pk }; };
+const unpackRt = rt => { const pts = []; for (let i = 0; i + 1 < rt.pk.length; i += 2) pts.push({ lat: rt.pk[i] / 1e5, lon: rt.pk[i + 1] / 1e5 }); const o = { ...rt, points: pts }; delete o.pk; return o; };
+export function loadResumePlan() {
+  try {
+    const r = JSON.parse(localStorage.getItem('g6rp.resumePlan') || 'null');
+    if (!r || Date.now() - r.t > 20 * 60000 || !r.plan?.rt?.pk) return null;
+    r.plan.rt = unpackRt(r.plan.rt); return r;
+  } catch { return null; }
+}
 export function readResume() { try { const r = JSON.parse(localStorage.getItem('g6rp.resume') || 'null'); return r && Date.now() - r.t < 20 * 60000 ? r : null; } catch { return null; } }
 export { sunUp } from './theme.js';
 
@@ -48,6 +59,9 @@ export class Nav {
     $('#nearAC').onchange = () => this.loadNear();
     $$('[data-near]').forEach(b => b.onclick = () => { this.nearMode = b.dataset.near; $$('[data-near]').forEach(x => x.classList.toggle('on', x === b)); this.loadNear(); });
     obd.addEventListener('data', () => this.renderTiles());
+    // Status OBD / Internet – sichtbar, ohne zu raten (Alter der Werte, getrennt, kein Netz)
+    setInterval(() => this.renderStat(), 2000);
+    $('#navStat').onclick = () => { if (!obd.connected && obd.supported) obd.connect(true); };
     $('#socPill').onclick = () => { if (!obd.connected && obd.supported) obd.connect(true); };
     setInterval(() => { $('#navClock').textContent = fmtTime(Date.now()); }, 5000);
   }
@@ -106,7 +120,7 @@ export class Nav {
     this.plan = p; this.startSoc = a.startSoc; this.startedAt = Date.now();
     this.dest = a.dest; this.vias = a.vias.filter(Boolean);
     this.setRoute(p.rt2 || p.rt, p.stops);
-    this.active = true; this.offCount = 0; this.spoken.clear();
+    this.active = true; this.offCount = 0; this.spoken.clear(); this.snapAll = true;   // erste Position auf der ganzen Route suchen (Fortsetzen mitten auf der Strecke)
     this.lastSocCheck = { soc: obd.data.soc ?? a.startSoc, off: 0, t: Date.now() };
     clearInterval(this.t1); clearInterval(this.t2); clearInterval(this.t3);
     this.t1 = setInterval(() => this.liveCheck(), 60000);
@@ -244,6 +258,16 @@ export class Nav {
   // Fortsetzen nach Neuladen/Neustart (z. B. Auto aus und wieder an)
   saveResume() {
     try { localStorage.setItem('g6rp.resume', JSON.stringify({ t: Date.now(), dest: this.dest, vias: this.vias, soc: Math.round(this.liveSoc() ?? this.socAt(this.offM) ?? this.startSoc ?? 0) })); } catch {}
+    // Route und offene Ladestopps (Ladeliste gekürzt) – nur neu schreiben, wenn sich die Route geändert hat, sonst nur den Zeitstempel
+    try {
+      if (this.savedRoute !== this.route || this.savedStops !== this.stops.length) {
+        const plan = { ...this.plan, rt: packRt(this.route), rt2: undefined, stops: this.stops.map(x => ({ ...x, alts: (x.alts || []).slice(0, 4) })), chargers: (this.plan.chargers || []).slice(0, 400) };
+        localStorage.setItem('g6rp.resumePlan', JSON.stringify({ t: Date.now(), dest: this.dest, vias: this.vias, startSoc: this.startSoc, lastOpt: this.app.lastOpt, plan }));
+        this.savedRoute = this.route; this.savedStops = this.stops.length;
+      } else {
+        const r = JSON.parse(localStorage.getItem('g6rp.resumePlan') || 'null'); if (r) { r.t = Date.now(); localStorage.setItem('g6rp.resumePlan', JSON.stringify(r)); }
+      }
+    } catch { try { localStorage.removeItem('g6rp.resumePlan'); } catch {} }
   }
   // Kommt nach 90 s kein Ladestand vom Auto: einmal nachfragen
   askSoc() {
@@ -327,15 +351,16 @@ export class Nav {
   }
   track() {
     const pts = this.route.points;
-    const i = this.nearest(this.gps, this.offIdx - 30, this.offIdx + 600);
+    const i = this.snapAll ? this.nearestAll(this.gps) : this.nearest(this.gps, this.offIdx - 30, this.offIdx + 600);
+    this.snapAll = false;
     // Abstand zur Straße (Lot auf den Abschnitt), nicht nur zum nächsten Stützpunkt – auf langen Geraden liegen die weit auseinander
     const keep = this.offIdx; this.offIdx = i; const sn = this.snap(); this.offIdx = keep;
     const dev = sn ? sn.d : TT.dist(this.gps, pts[i]);
     // Abweichung erst ab 60 m und 4 Messungen in Folge – Unterführungen/Brücken lassen GPS kurz springen
-    if (dev < Math.max(60, 45 + (this.gps.acc || 0))) { this.offIdx = i; this.offM = this.cumd[i]; this.offCount = 0; }
+    if (dev < Math.max(60, 45 + (this.gps.acc || 0))) { this.offIdx = i; this.offM = this.cumd[i]; this.offCount = 0; this.map?.setProgress?.(i, this.offM / (this.cumd[this.cumd.length - 1] || 1)); }
     else if ((this.gps.acc || 99) < 40 && (this.gps.speed == null || this.gps.speed > 5)) {
       this.offCount++;
-      if (this.offCount >= 4 && !this.rerouting) this.reroute('Neue Route berechnet');
+      if (this.offCount >= 4 && !this.rerouting && Date.now() - (this.rerouteFailT || 0) > 30000) this.reroute('Neue Route berechnet');
     }
     // Ladestopp erreicht?
     const next = this.stops[0];
@@ -357,13 +382,26 @@ export class Nav {
     this.checkSpeed(); this.checkCams(); this.checkPreheat();
     // Ansagen
     const n = this.nextInstr();
-    if (n) for (const th of [1000, 300, 60]) {
-      const key = n.idx + '@' + th;
-      if (n.d <= th && n.d > th * 0.4 && !this.spoken.has(key)) { this.spoken.add(key); const txt = this.instrText(n.i, th); if (txt) this.say(txt, th <= 60 ? 1200 : 2500); break; }
+    if (n) {
+      const key = th => n.idx + '@' + th;
+      let said = false;
+      for (const th of [1000, 300, 60]) {
+        // „Jetzt“ (60 m) bis kurz vor die Abbiegung erlauben – bei 100 km/h liegen GPS-Punkte ~28 m auseinander
+        if (n.d <= th && n.d > (th === 60 ? 10 : th * 0.4) && !this.spoken.has(key(th))) {
+          [1000, 300, 60].filter(x => x >= th).forEach(x => this.spoken.add(key(x)));
+          const txt = this.annText(n, th); if (txt) this.say(txt, th <= 60 ? 1200 : 2500); said = true; break;
+        }
+      }
+      // Dicht folgende Abbiegung, noch gar nicht angesagt (z. B. 100 m nach der vorigen): sofort kurz ansagen
+      if (!said && n.d <= 120 && n.d > 15 && ![1000, 300, 60].some(th => this.spoken.has(key(th)))) {
+        [1000, 300, 60].forEach(th => this.spoken.add(key(th)));
+        const txt = this.annText(n, 60); if (txt) this.say(txt, 1200);
+      }
     }
     if (n && this.prefIdx !== n.idx) {
       this.prefIdx = n.idx;
-      prefetch([n, n.after && { i: n.after }].filter(Boolean).flatMap(x => [1000, 300, 60].map(th => this.instrText(x.i, th))).filter(Boolean));
+      const nn = this.instr[n.idx + 1] ? { idx: n.idx + 1, i: this.instr[n.idx + 1], after: this.instr[n.idx + 2] } : null;
+      prefetch([n, nn].filter(Boolean).flatMap(x => [1000, 300, 60].map(th => this.annText(x, th))).filter(Boolean));
     }
   }
   nextInstr() {
@@ -371,6 +409,15 @@ export class Nav {
     const idx = this.instr.findIndex(x => x.off > this.offM + 8);
     if (idx < 0) return null;
     return { idx, i: this.instr[idx], d: this.instr[idx].off - this.offM, after: this.instr[idx + 1] };
+  }
+  // Ansage mit „dann …“, wenn die nächste Abbiegung weniger als 250 m danach kommt (feste Texte → vorab ladbar)
+  annText(n, th) {
+    const base = this.instrText(n.i, th); if (!base) return base;
+    const a = n.after; if (!a || a.off - n.i.off > 250) return base;
+    const en = S.navLang !== 'de';
+    if (/ARRIVE/.test(a.man || '')) return base + (en ? ', then you reach your destination' : ', dann erreichen Sie Ihr Ziel');
+    const m = a.msg.replace(/\s+/g, ' ').trim();
+    return base + (en ? ', then ' : ', dann ') + m.charAt(0).toLowerCase() + m.slice(1);
   }
   instrText(i, d) {
     const en = S.navLang !== 'de';
@@ -499,7 +546,7 @@ export class Nav {
       this.offCount = 0; this.spoken.clear();
       if (msg) toast(msg);
       this.render();
-    } catch (e) { if (msg) toast('Neuberechnung fehlgeschlagen: ' + e.message); }
+    } catch (e) { this.rerouteFailT = Date.now(); if (msg) toast(U('Neuberechnung fehlgeschlagen: ', 'Rerouting failed: ') + e.message + U(' – nächster Versuch in 30 s', ' – retrying in 30 s')); }
     finally { this.rerouting = false; }
   }
   async replanFromHere(msg) {
@@ -568,17 +615,23 @@ export class Nav {
       }
     } else this.overSince = null;
   }
-  preheatLead(bt) { return bt == null ? 25 : bt < 5 ? 35 : bt < 15 ? 25 : bt < 22 ? 15 : 0; }
+  // Vorlauf in Minuten: etwa 2 min je Grad bis ~30 °C (Schnellladen), bei Kälte draußen 5 min mehr; 10–45 min
+  preheatLead(bt) {
+    if (bt == null) return 30;
+    const need = 30 - bt; if (need <= 2) return 0;
+    const cold = (this.app.tempC ?? 10) < 5 ? 5 : 0;
+    return Math.min(45, Math.max(10, Math.round(need * 2) + cold));
+  }
   checkPreheat() {
     if (S.warn.preheat === false) return;
     const s = this.stops[0]; if (!s || s.arrived) return;
     const bt = obd.data.batTMax ?? lastCar()?.batTMax ?? null;
     const etaMin = this.remainingSec(s.routeOff) / 60, lead = this.preheatLead(bt);
     if (!s.preAt && lead && etaMin <= lead && etaMin > 3) {
-      s.preAt = Date.now(); s.preT0 = bt;
-      this.say(L(`In etwa ${Math.round(etaMin)} Minuten Ladestopp ${s.c.name}. Jetzt die Station in der XPENG-Navigation als Ziel setzen, damit der Akku vorwärmt.`, `Charging stop ${s.c.name} in about ${Math.round(etaMin)} minutes. Set it as destination in the XPENG navigation now so the battery preconditions.`));
-      this.banner(`❄ <b>Akku vorwärmen:</b> ${esc(s.c.name)} jetzt in der <b>XPENG-Navigation</b> als Ziel setzen (Ankunft in ca. ${Math.round(etaMin)} min${bt != null ? ', Akku ' + Math.round(bt) + ' °C' : ''}).`, [['Ist gesetzt', () => {}]]);
-    } else if (s.preAt && !s.preWarned && bt != null && s.preT0 != null && Date.now() - s.preAt > 12 * 60000 && bt - s.preT0 < 2 && bt < 20) {
+      s.preAt = Date.now(); s.preT0 = bt; s.preC0 = obd.data.coolant ?? null;
+      this.say(L(`In etwa ${Math.round(etaMin)} Minuten Ladestopp ${s.c.name}. Jetzt im Auto das Akku-Vorwärmen starten, oder die Station in der XPENG-Navigation als Ziel setzen.`, `Charging stop ${s.c.name} in about ${Math.round(etaMin)} minutes. Start battery preconditioning in the car now, or set the station as destination in the XPENG navigation.`));
+      this.banner(U(`❄ <b>Akku vorwärmen:</b> jetzt im Auto starten oder ${esc(s.c.name)} in der <b>XPENG-Navigation</b> als Ziel setzen (Ankunft in ca. ${Math.round(etaMin)} min${bt != null ? ', Akku ' + Math.round(bt) + ' °C' : ''}). Danach wieder hierher – die Navigation läuft weiter.`, `❄ <b>Precondition battery:</b> start it in the car now or set ${esc(s.c.name)} in the <b>XPENG navigation</b> (arrival in about ${Math.round(etaMin)} min${bt != null ? ', battery ' + Math.round(bt) + ' °C' : ''}). Then come back here – navigation keeps running.`), [[U('Ist gestartet', 'Started'), () => {}]]);
+    } else if (s.preAt && !s.preWarned && bt != null && s.preT0 != null && Date.now() - s.preAt > 12 * 60000 && bt - s.preT0 < 2 && bt < 20 && !(obd.data.coolant != null && s.preC0 != null && obd.data.coolant - s.preC0 >= 5) && (obd.age ?? 99) < 30) {
       s.preWarned = true;
       this.say(L('Der Akku wird nicht wärmer. Ist die Ladestation in der XPENG-Navigation als Ziel gesetzt?', 'The battery is not warming up. Is the charger set as destination in the XPENG navigation?'));
       this.banner(`Akku wärmt nicht vor (${Math.round(s.preT0)} → ${Math.round(bt)} °C). Ladestation in der XPENG-Navigation als Ziel setzen.`, [['OK', () => {}]]);
@@ -614,7 +667,7 @@ export class Nav {
     box.innerHTML = `<div class="ninstr">
         <div class="arrow">${light(maneuverSVG(n.i))}</div>
         <div class="dist">${dist}</div>
-        <div class="nxt">${n.after && !compact ? `${en ? 'Next' : 'Danach'}${light(maneuverSVG(n.after, 26))}` : ''}</div>
+        <div class="nxt${n.after && n.after.off - n.i.off < 300 ? ' soon' : ''}">${n.after && (n.after.off - n.i.off < 300 || !compact) ? `${n.after.off - n.i.off < 300 ? (en ? 'then' : 'dann') : (en ? 'Next' : 'Danach')}${light(maneuverSVG(n.after, n.after.off - n.i.off < 300 ? 34 : 26))}${n.after.off - n.i.off < 300 ? `<small>${Math.max(10, Math.round((n.after.off - n.i.off) / 10) * 10)} m</small>` : ''}` : ''}</div>
         <div class="road">${shields}<span>${esc(street)}</span></div>
         ${rb}
       </div>
@@ -688,7 +741,7 @@ export class Nav {
       <div style="font-size:17px;font-weight:700;margin-top:2px"><span class="sw" style="display:inline-block;width:12px;height:12px;border-radius:50%;background:${s.c.prov.color}"></span> ${esc(s.c.name)}</div>
       <div class="huge">${fmtNum(dKm, dKm < 10 ? 1 : 0)} km</div>
       <div>${fmtTime(eta)} · Ankunft mit <b>${arr != null ? Math.round(arr) : Math.round(s.arriveSoc)} %</b>${arr == null ? ' <span class="small muted">(Plan)</span>' : ''}</div>
-      <div class="small muted">laden auf ${s.target} % · ca. ${Math.round(s.min)} min · ${Math.round(s.c.maxKW)} kW${(lastCar()?.batTMax ?? 30) < 25 ? ` · ❄ vorwärmen ab ${fmtTime(eta - 25 * 60000)}` : ''}</div>
+      <div class="small muted">laden auf ${s.target} % · ca. ${Math.round(s.min)} min · ${Math.round(s.c.maxKW)} kW${this.preheatLead(obd.data.batTMax ?? lastCar()?.batTMax ?? null) ? ` · ❄ vorwärmen ab ${fmtTime(eta - this.preheatLead(obd.data.batTMax ?? lastCar()?.batTMax ?? null) * 60000)}` : ''}</div>
       ${s.preAt && s.preT0 != null && (obd.data.batTMax ?? null) != null ? `<div class="small ${obd.data.batTMax - s.preT0 >= 2 ? 'ok' : 'warn'}">❄ Akku ${Math.round(s.preT0)} → ${Math.round(obd.data.batTMax)} °C ${obd.data.batTMax - s.preT0 >= 2 ? '↑ wärmt vor' : '… noch nicht wärmer'}</div>` : ''}
       ${a?.known ? `<div class="${a.avail ? 'ok' : 'bad'}" style="font-size:17px;font-weight:700">${a.avail} von ${a.total} frei <span class="small muted">· ${fmtTime(a.at)}</span></div>` : '<div class="small muted">Belegung unbekannt</div>'}
       <details class="mt"><summary class="small" style="color:var(--acc)">Alle Stopps bis zum Ziel (${this.stops.length + 1})</summary>${this.stops.map((x, i) => `<div class="small" style="padding:6px 0;border-bottom:1px solid #2a3039"><b>${i + 1}. ${esc(x.c.name)}</b> · km ${fmtNum((x.routeOff - this.offM) / 1000, 0)} · auf ${x.target} %${i === 0 ? '' : ` <button class="btn" style="min-height:32px;padding:2px 8px" data-skip="${i}">entfernen</button>`}</div>`).join('')}<div class="small" style="padding:6px 0">🏁 ${esc(this.dest?.name || '')}</div>
@@ -696,6 +749,16 @@ export class Nav {
     el.querySelectorAll('[data-skip]').forEach(b => b.onclick = () => { this.stops.splice(+b.dataset.skip, 1); this.reroute('Stopp entfernt'); });
     const ba = el.querySelector('#btnStopAlt');
     if (ba) ba.onclick = () => this.banner('Ausweichlader: ' + s.alts.slice(0, 4).map((x, i) => `<button class="btn" data-alt="${i}">${esc(x.name)} · ${Math.round(x.maxKW)} kW</button>`).join(' '), [['Schließen', () => {}]]) || $('#navBanner').querySelectorAll('[data-alt]').forEach(b => b.onclick = () => { $('#navBanner').classList.add('hidden'); this.switchStop(s.alts[+b.dataset.alt]); });
+  }
+  renderStat() {
+    const el = $('#navStat'); if (!el) return;
+    const age = obd.age;
+    const o = !obd.supported ? '' : obd.connected && age != null && age < 10 ? `<span class="ok">● ${U('OBD live', 'OBD live')}</span>`
+      : obd.connected ? `<span class="warn">● OBD ${age == null ? U('wartet …', 'waiting …') : U(`Werte ${Math.round(age)} s alt`, `data ${Math.round(age)} s old`)}</span>`
+      : obd.device && !obd.userOff ? `<span class="bad">● ${U('OBD getrennt – verbinde neu …', 'OBD lost – reconnecting …')}</span>`
+      : `<span class="bad">● ${U('OBD aus – tippen zum Verbinden', 'OBD off – tap to connect')}</span>`;
+    const n = net.online ? '' : `<span class="bad">📶 ${U('kein Internet', 'no internet')}</span>`;
+    el.innerHTML = o + n; el.classList.toggle('hidden', !o && !n);
   }
   renderTiles() {
     const d = obd.data;
@@ -708,7 +771,7 @@ export class Nav {
     const lc = lastCar();
     $('#tSoc').textContent = live != null ? Math.round(live) + ' %' : (lc?.soc != null ? Math.round(lc.soc) + ' %' : '–');
     const bt = d.batTMax ?? lc?.batTMax;
-    $('#tBat').innerHTML = (live != null ? 'vom Auto, live' : lc ? `zuletzt ${fmtTime(lc.t)}` : (obd.supported ? '<span style="color:var(--link);font-weight:600">OBD verbinden</span>' : 'OBD nicht verbunden')) + (bt != null ? `<br><span class="${bt < 15 ? 'bad' : bt < 25 ? 'warn' : 'ok'}">● ${Math.round(bt)} °C ${bt < 15 ? 'kalt' : bt < 25 ? 'kühl' : 'gut'}</span> <span class="muted">Akku</span>` : '') + (d.powerKW != null && obd.connected ? `<br>${fmtNum(d.powerKW)} kW` : '');
+    $('#tBat').innerHTML = (live != null ? 'vom Auto, live' : lc ? `zuletzt ${fmtTime(lc.t)}` : (obd.supported ? '<span style="color:var(--link);font-weight:600">OBD verbinden</span>' : 'OBD nicht verbunden')) + (bt != null ? `<br><span class="${bt < 15 ? 'bad' : bt < 25 ? 'warn' : 'ok'}">● ${Math.round(bt)} °C ${bt < 15 ? 'kalt' : bt < 25 ? 'kühl' : 'gut'}</span> <span class="muted">Akku</span>${d.coolant != null && obd.connected ? ` <span class="muted">· Kühlung ${Math.round(d.coolant)} °C</span>` : ''}` : '') + (d.powerKW != null && obd.connected ? `<br>${fmtNum(d.powerKW)} kW` : '');
   }
   renderDest() {
     const el = $('#destTile');

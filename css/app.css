@@ -438,3 +438,9 @@ input,select,textarea{border-radius:8px;background:var(--card2);border-color:var
 .vigRow label{margin:0;font-size:13px}
 .vigRow input,.vigRow select{margin-top:3px;min-height:40px;padding:6px 8px}
 @media (max-width:560px){ .vigRow{grid-template-columns:1fr 1fr} .item.vig{grid-template-columns:40px 1fr} .item.vig>.row{grid-column:2} }
+
+/* v0.16.3: OBD-/Internet-Status in der Navigation */
+.pill.stat{gap:8px;font-size:12px} .pill.stat .ok{color:var(--ok)} .pill.stat .warn{color:var(--warn)} .pill.stat .bad{color:var(--bad)}
+.navStage.w-s .pill.tiny.stat{display:flex}
+.ninstr .nxt.soon{color:var(--warn);font-weight:700} .ninstr .nxt.soon small{display:block;font-size:12px}
+.ninstr .nxt.soon svg{width:34px;height:34px}

@@ -26,12 +26,28 @@ export class OBD extends EventTarget {
     this.data = {}; this.connected = false; this.device = null;
     this.busy = false; this.pending = null; this.rx = ''; this.ecu = null; this.round = 0;
     this.lastUpdate = 0;
+    // Wachhund: kommen bei „verbunden“ 20 s keine Daten (Funkloch, App im Hintergrund), Verbindung neu aufbauen;
+    // beim Zurückkehren in die App sofort prüfen
+    setInterval(() => this.watchdog(), 5000);
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') this.watchdog(true); });
   }
+  watchdog(now = false) {
+    if (!this.device || this.userOff) return;   // vom Nutzer getrennt: nicht wieder verbinden
+    if (this.connected && this.lastUpdate && Date.now() - this.lastUpdate > (now ? 8000 : 20000)) {
+      this.status('Keine Daten vom Adapter – verbinde neu …', 'warn');
+      this.connected = false; this.ecu = null; this.stopLoop = true;
+      try { this.device.gatt?.disconnect(); } catch {}
+      setTimeout(() => this.reconnect(), 1500);
+    } else if (!this.connected && now && !this.reconnecting) this.reconnect();
+  }
+  /** Alter der letzten Werte in Sekunden (null = noch nie) */
+  get age() { return this.lastUpdate ? (Date.now() - this.lastUpdate) / 1000 : null; }
   get supported() { return !!navigator.bluetooth; }
   emit(type, detail) { this.dispatchEvent(new CustomEvent(type, { detail })); }
   status(msg, level = 'info') { this.statusText = msg; this.emit('status', { msg, level }); }
 
   async connect(pick = true) {
+    this.userOff = false;
     if (!this.supported) { this.status('Dieser Browser kann kein Bluetooth.', 'bad'); return false; }
     try {
       let dev = null;
@@ -81,7 +97,7 @@ export class OBD extends EventTarget {
       return false;
     }
   }
-  disconnect() { this.stopLoop = true; this.manual = true; try { this.device?.gatt?.disconnect(); } catch {} }
+  disconnect() { this.stopLoop = true; this.manual = true; this.userOff = true; try { this.device?.gatt?.disconnect(); } catch {} }
   onDisconnect() {
     const was = this.connected;
     this.connected = false; this.ecu = null;
@@ -90,9 +106,12 @@ export class OBD extends EventTarget {
     this.manual = false;
   }
   async reconnect() {
-    if (this.connected || !this.device) return;
-    const ok = await this.attach(this.device);
-    if (!ok) setTimeout(() => this.reconnect(), 15000);
+    if (this.connected || !this.device || this.reconnecting) return;
+    this.reconnecting = true;
+    try {
+      const ok = await this.attach(this.device);
+      if (!ok) setTimeout(() => this.reconnect(), 10000);
+    } finally { this.reconnecting = false; }
   }
 
   onData(ev) {
@@ -148,7 +167,7 @@ export class OBD extends EventTarget {
         if (!this.connected) return;
       }
       this.round++;
-      const now = performance.now(), dt = (now - lastT) / 3600000; lastT = now;
+      const now = performance.now(), dt = Math.min(now - lastT, 10000) / 3600000; lastT = now;   // nach Lücken nicht hochrechnen
       Object.assign(this.data, fresh);
       if (fresh.hvV != null && fresh.hvA != null) {
         this.data.powerKW = this.data.hvV * this.data.hvA / 1000;   // + = Entladen, − = Laden
@@ -159,7 +178,7 @@ export class OBD extends EventTarget {
         this.lastUpdate = Date.now();
         this.emit('data', { ...this.data });
       }
-      await new Promise(r => setTimeout(r, 1500));
+      await new Promise(r => setTimeout(r, 500));   // kurze Pause: Live-Werte hinken sonst mehrere Sekunden nach
     }
   }
 }

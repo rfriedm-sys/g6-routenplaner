@@ -8,6 +8,14 @@ export class Stats {
   constructor() {
     this.range = 'today'; this.trip = null; this.charge = null; this.stillSince = null;
     try { this.prevLast = JSON.parse(localStorage.getItem('g6rp.obdLast') || 'null'); } catch { this.prevLast = null; }   // Stand vom letzten Mal, bevor ihn neue Werte überschreiben
+    // angefangene Fahrt / Ladung überstehen einen Neustart von App oder Browser (bis 30 min ohne Daten)
+    try {
+      const o = JSON.parse(localStorage.getItem('g6rp.open') || 'null');
+      if (o && Date.now() - (o.at || 0) < 30 * 60000) {
+        if (o.trip) { this.trip = { ...o.trip, gaps: true, lastPos: null }; }
+        if (o.charge) { this.charge = { ...o.charge, gaps: true }; }
+      }
+    } catch {}
     obd.addEventListener('data', e => this.onData(e.detail));
     $$('#statRange button').forEach(b => b.onclick = () => { this.range = b.dataset.r; $$('#statRange button').forEach(x => x.classList.toggle('on', x === b)); this.render(); });
     $('#mDate').value = new Date().toISOString().slice(0, 10);
@@ -25,11 +33,15 @@ export class Stats {
   onData(d) {
     const now = Date.now();
     // ---- Laden ----
-    const charging = (d.chg ?? 0) !== 0 || (d.powerKW != null && d.powerKW < -3 && (d.speed ?? 0) < 1);
+    // Ladestatus nur mit den am G6 geprüften Werten (2 DC, 3 AC, 4 DC-HPC) – andere Werte während der Fahrt beendeten sonst die Fahrt als „Laden“
+    const charging = [2, 3, 4].includes(d.chg) || (d.powerKW != null && d.powerKW < -3 && (d.speed ?? 0) < 1);
+    // Datenlücke (Verbindung weg, App im Hintergrund): Verbrauch dann über den Akkustand statt über die aufsummierte Leistung
+    if (this.lastData && now - this.lastData > 30000) { if (this.trip) this.trip.gaps = true; if (this.charge) this.charge.gaps = true; }
+    this.lastData = now;
     if (!this.gapChecked && d.soc != null) { this.gapChecked = true; this.checkGap(d); }
     if (charging && !this.charge) {
       this.endTrip('Laden');
-      this.charge = { start: now, socFrom: d.soc, kWhIn0: d.kWhIn || 0, pos: this.pos, maxKW: 0 };
+      this.charge = { start: now, socFrom: d.soc, kWhIn0: d.kWhIn || 0, pos: this.pos, maxKW: 0, batT0: d.batTMax };
     }
     if (this.charge) this.charge.maxKW = Math.max(this.charge.maxKW, -(d.powerKW || 0));
     if (!charging && this.charge && (d.speed ?? 0) >= 0) this.endCharge(d);
@@ -44,25 +56,39 @@ export class Stats {
       if (v > 2) { this.trip.vSum += v; this.trip.vN++; this.stillSince = null; }
       else if (!this.stillSince) this.stillSince = now;
       Object.assign(this.trip, { odo1: d.odo ?? this.trip.odo1, soc1: d.soc, out1: d.kWhOut || 0, in1: d.kWhIn || 0, batT: d.batTMax });
-      if (this.stillSince && now - this.stillSince > 5 * 60000) this.endTrip('Stillstand');
+      if (this.stillSince && now - this.stillSince > 10 * 60000) this.endTrip('Stillstand');
     }
+    this.persist(now);
+  }
+  persist(now = Date.now(), force = false) {
+    if (!force && now - (this.persistT || 0) < 15000) return;
+    this.persistT = now;
+    try {
+      if (!this.trip && !this.charge) localStorage.removeItem('g6rp.open');
+      else localStorage.setItem('g6rp.open', JSON.stringify({ at: now, trip: this.trip && { ...this.trip, lastPos: null }, charge: this.charge }));
+    } catch {}
   }
   endTrip() {
-    const t = this.trip; this.trip = null; this.stillSince = null;
+    const t = this.trip; this.trip = null; this.stillSince = null; this.persist(Date.now(), true);
     $('#tripChip').classList.add('hidden');
     if (!t) return;
     const km = t.odo0 != null && t.odo1 != null && t.odo1 > t.odo0 ? t.odo1 - t.odo0 : t.gpsM / 1000;
+    this.persist(Date.now(), true);
     if (km < 1) return;
-    const kWh = Math.max(0, (t.out1 - t.out0) - (t.in1 - t.in0)) || ((t.soc0 - t.soc1) / 100 * S.vehicle.capacity);
+    // Lückenlos aufgezeichnet → aufsummierte Leistung; sonst (oder wenn die Summe unplausibel ist) Akkustand Anfang/Ende
+    const socKWh = t.soc0 != null && t.soc1 != null ? (t.soc0 - t.soc1) / 100 * S.vehicle.capacity : null;
+    const intKWh = Math.max(0, (t.out1 - t.out0) - (t.in1 - t.in0));
+    const kWh = !t.gaps && intKWh > 0 && (socKWh == null || socKWh < 1 || Math.abs(intKWh - socKWh) < Math.max(1.5, socKWh * 0.35)) ? intKWh : (socKWh ?? intKWh);
     const avg = t.vN ? t.vSum / t.vN : 50;
     const modelKWh = consumptionAt(Math.max(20, avg), t.temp ?? 15, 1) * km / 100;
     S.trips.push({ start: t.start, end: Date.now(), km: +km.toFixed(1), kWh: +kWh.toFixed(2), avgSpeed: Math.round(avg), temp: t.temp ?? null, socFrom: t.soc0, socTo: t.soc1, modelKWh: +modelKWh.toFixed(2), auto: true });
     save(); toast(`Fahrt erfasst: ${fmtNum(km)} km · ${fmtNum(kWh)} kWh`);
   }
   async endCharge(d) {
-    const c = this.charge; this.charge = null;
+    const c = this.charge; this.charge = null; this.persist(Date.now(), true);
     if (!c) return;
-    const kWh = Math.max((d.kWhIn || 0) - c.kWhIn0, ((d.soc ?? c.socFrom) - c.socFrom) / 100 * S.vehicle.capacity);
+    const socKWh = ((d.soc ?? c.socFrom) - c.socFrom) / 100 * S.vehicle.capacity;
+    const kWh = c.gaps ? socKWh : Math.max((d.kWhIn || 0) - c.kWhIn0, socKWh);
     if (kWh < 0.5) return;
     const min = (Date.now() - c.start) / 60000;
     await this.saveCharge({ start: c.start, end: Date.now(), socFrom: c.socFrom, socTo: d.soc, kWh, maxKW: c.maxKW, pos: c.pos, min });

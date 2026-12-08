@@ -35,7 +35,7 @@ export function stopCost(c, kWh, minutes, at = Date.now()) {
   return { native: cost, cur: pr.cur, disp: toDisplay(cost, pr.cur), price: pr.price, src: pr.src };
 }
 
-function cumulative(rt, tempC, factor) {
+export function cumulative(rt, tempC, factor) {
   const pts = rt.points, d = new Float64Array(pts.length), e = new Float64Array(pts.length);
   for (let i = 1; i < pts.length; i++) d[i] = d[i - 1] + dist(pts[i - 1], pts[i]);
   // Energie je Abschnitt (Leg) aus TomTom anteilig nach Strecke verteilen

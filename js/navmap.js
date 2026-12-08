@@ -22,11 +22,17 @@ export class LeafletNavMap {
   }
   resize() { this.map.invalidateSize(); }
   onDrag(cb) { this.map.on('dragstart', cb); }
-  clear() { this.layer.clearLayers(); }
+  clear() { this.layer.clearLayers(); this.done = null; }
   drawRoute(points) {
-    const ll = points.map(p => [p.lat, p.lon]);
+    const ll = points.map(p => [p.lat, p.lon]); this.ll = ll;
     L.polyline(ll, { color: '#1b3a66', weight: 11, opacity: .9 }).addTo(this.layer);
     L.polyline(ll, { color: '#4c8dff', weight: 7 }).addTo(this.layer);
+    this.done = L.polyline([], { color: '#8a94a3', weight: 7 }).addTo(this.layer); this.doneIdx = -1;
+  }
+  // gefahrenes Stück grau über die Route legen (gedrosselt, Leaflet zeichnet Linien teuer)
+  setProgress(idx) {
+    if (!this.done || !this.ll || idx === this.doneIdx || Date.now() - (this.doneT || 0) < 4000) return;
+    this.doneIdx = idx; this.doneT = Date.now(); this.done.setLatLngs(this.ll.slice(0, idx + 1));
   }
   addMarker(lat, lon, html, size = 30, popup) {
     const m = L.marker([lat, lon], { icon: L.divIcon({ className: '', html, iconSize: [size, size], iconAnchor: [size / 2, size / 2] }) }).addTo(this.layer);
@@ -63,31 +69,50 @@ export class GLNavMap {
     });
     this.map.addControl(new maplibregl.NavigationControl({ showCompass: true, visualizePitch: true }), 'top-right');
     // nach jedem Stilwechsel (Tag/Nacht) die eigenen Ebenen neu anlegen
-    this.map.on('style.load', () => {
-      if (this.map.getSource('route')) return;
-      this.map.addSource('route', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
-      this.map.addLayer({ id: 'route-casing', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#1b3a66', 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 6, 16, 18] } });
-      this.map.addLayer({ id: 'route-line', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#4c8dff', 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 4, 16, 12] } });
-      if (this.routeData) this.map.getSource('route').setData(this.routeData);
-      this.ready = true; this.queue.splice(0).forEach(f => f());
-    });
+    this.map.on('style.load', () => this.addOwn());
+    // Rückfallebene: falls ein Stilwechsel ohne „style.load“ endet, Ebenen trotzdem wieder anlegen
+    this.map.on('styledata', () => { if (this.map.isStyleLoaded() && !this.map.getSource('route')) this.addOwn(); });
     const el = document.createElement('div'); el.innerHTML = arrowSVG;
     this.me = new maplibregl.Marker({ element: el, rotationAlignment: 'map', pitchAlignment: 'map' });
+  }
+  addOwn() {
+    if (!this.map.getSource('route')) {
+      // lineMetrics: Verlauf entlang der Linie → gefahrenes Stück grau, offenes blau, ohne die Geometrie neu zu schicken
+      this.map.addSource('route', { type: 'geojson', lineMetrics: true, data: this.routeData || { type: 'FeatureCollection', features: [] } });
+      this.map.addLayer({ id: 'route-casing', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#1b3a66', 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 6, 16, 18] } });
+      this.map.addLayer({ id: 'route-line', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-gradient': this.gradient(this.prog || 0), 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 4, 16, 12] } });
+    }
+    this.ready = true; this.queue.splice(0).forEach(f => f());
+  }
+  gradient(f) {
+    const done = '#8a94a3', todo = '#4c8dff';
+    if (!(f > 0.0005)) return ['interpolate', ['linear'], ['line-progress'], 0, todo, 1, todo];
+    if (f >= 0.9995) return ['interpolate', ['linear'], ['line-progress'], 0, done, 1, done];
+    return ['interpolate', ['linear'], ['line-progress'], 0, done, f, done, Math.min(1, f + 0.0002), todo, 1, todo];
+  }
+  // frac = Anteil der Strecke (nach Länge), der schon gefahren ist
+  setProgress(idx, frac) {
+    if (Math.abs((this.prog || 0) - frac) < 0.0003) return;
+    this.prog = frac;
+    this.whenReady(() => { if (this.map.getLayer('route-line')) this.map.setPaintProperty('route-line', 'line-gradient', this.gradient(frac)); });
   }
   static styleUrl(day) { return `https://api.tomtom.com/style/1/style/22.2.1-*?key=${S.tomtomKey}&map=${day ? 'basic_main' : 'basic_night'}&traffic_flow=flow_relative0`; }
   setTheme(day) {
     if (this.day === day || this.day === undefined && !day) { this.day = day; return; }
-    this.day = day; this.ready = false; this.map.setStyle(GLNavMap.styleUrl(day));
+    this.day = day; this.ready = false;
+    // diff:false → Stil wird ganz neu geladen und „style.load“ kommt sicher (beim Abgleich-Modus fehlte danach die Route)
+    this.map.setStyle(GLNavMap.styleUrl(day), { diff: false });
   }
   whenReady(f) { this.ready ? f() : this.queue.push(f); }
   refresh() {}
   resize() { this.map.resize(); }
   onDrag(cb) { this.map.on('dragstart', cb); ['rotatestart', 'zoomstart', 'pitchstart'].forEach(ev => this.map.on(ev, e => { if (e.originalEvent) cb(); })); }
-  clear() { this.markers.forEach(m => m.remove()); this.markers = []; this.routeData = { type: 'FeatureCollection', features: [] }; this.whenReady(() => this.map.getSource('route').setData(this.routeData)); }
+  clear() { this.markers.forEach(m => m.remove()); this.markers = []; this.routeData = { type: 'FeatureCollection', features: [] }; this.whenReady(() => this.map.getSource('route')?.setData(this.routeData)); }
   drawRoute(points) {
     const coords = points.map(p => [p.lon, p.lat]);
     this.routeData = { type: 'Feature', geometry: { type: 'LineString', coordinates: coords } };
-    this.whenReady(() => this.map.getSource('route').setData(this.routeData));
+    if (this.routePts !== points) { this.routePts = points; this.prog = 0; this.whenReady(() => this.map.getLayer('route-line') && this.map.setPaintProperty('route-line', 'line-gradient', this.gradient(0))); }
+    this.whenReady(() => this.map.getSource('route')?.setData(this.routeData));
   }
   addMarker(lat, lon, html, size = 30, popup) {
     const el = document.createElement('div'); el.innerHTML = html; el.style.width = el.style.height = size + 'px';
