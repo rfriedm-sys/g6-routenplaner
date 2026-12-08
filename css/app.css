@@ -414,3 +414,8 @@ input,select,textarea{border-radius:8px;background:var(--card2);border-color:var
 .list .item .ppin{margin-top:2px}
 .list .item:has(.ppin){grid-template-columns:30px 1fr auto}
 .fab b{font-size:24px;font-weight:800}
+
+/* v0.14.5: Ziel entfernen (lange drücken) */
+.ncard.idle .qgo button.del{background:var(--bad);border-color:var(--bad);color:#fff}
+.ncard.idle .qgo button{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.btn.end{background:var(--bad);border-color:var(--bad);color:#fff}

@@ -13,8 +13,9 @@ import { serverHealth, serverFetch, whoAmI, serverUrl } from './server.js';
 import { VOICES, speakNatural, voiceState } from './voice.js';
 import { applyLang } from './i18n.js';
 
-export const VERSION = '0.14.4';
+export const VERSION = '0.14.5';
 const NEWS = [
+  ['0.14.5', ['„Wohin?“ zeigt nur noch die Favoriten und die letzten 3 Ziele', 'Letztes Ziel entfernen: im „Wohin?“-Fenster lange drücken (knapp 1 s), dann „✕ Entfernen“ antippen', 'Meine Orte: „Alle löschen“ für die zuletzt angefahrenen Ziele (einzeln weiter über ✕)']],
   ['0.14', ['Parken am Ziel: öffentliche Parkplätze, Parkhäuser und Tiefgaragen aus OpenStreetMap (Nominatim, Ersatz Overpass) – sortiert nach Fußweg, mit Gebühr, Plätzen, Öffnungszeiten und Höhe', 'Filter: Parkhaus/Tiefgarage, kostenlos, mit Ladesäule (Belegung live aus Ampwhere)', '„Hinfahren“ macht den Parkplatz zum Ziel; unter Planen „P Parken“, in der Navigation der P-Knopf', 'In der Navigation erscheinen 3 km vor dem Ziel automatisch P-Symbole auf der Karte']],
   ['0.13.9', ['Ladeplanung: Wer mit wenig Akku losfährt, bekommt einen starken Lader gleich am Anfang (z. B. 300 kW in der Stadt) statt eines schwachen 50-kW-Laders weiter hinten']],
   ['0.13.8', ['Schmale Fenster (XPENG 1/3 und 2/3, Handy): Menü als eigene Zeile, keine abgeschnittenen Tabs, Einstellungen passen in die Breite', 'Ziel-Ansagen: „In 300 Metern erreichen Sie Ihr Ziel“, Ankunft nur noch einmal angesagt', 'Texte auf dem Navi-Bildschirm in der App-Sprache (Ansagen weiter in der Ansage-Sprache)', 'Schnellere Route: Countdown nur, wenn automatisches Übernehmen an ist']],
@@ -242,6 +243,11 @@ function renderBook() {
     || '<div class="small muted">Noch leer. Oben eine Adresse suchen, unten ein letztes Ziel mit ★ speichern oder beim Ziel auf ☆ tippen.</div>';
   $('#abRecent').innerHTML = S.recent.map((r, i) => `<div class="abItem"><div class="ic">🕘</div><div>${esc(r.name)}</div><div class="acts"><button class="btn primary" data-rc="dest" data-i="${i}">Ziel</button><button class="btn" data-rc="via" data-i="${i}">Zwischenziel</button><button class="btn" data-rc="save" data-i="${i}">★ speichern</button><button class="btn" data-rc="del" data-i="${i}">✕</button></div></div>`).join('') || '<div class="small muted">Noch keine.</div>';
 }
+$('#abClearRecent').onclick = () => {
+  const b = $('#abClearRecent');
+  if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = tl('Wirklich alle löschen?', 'Really delete all?'); b.classList.add('end'); setTimeout(() => { delete b.dataset.sure; b.textContent = tl('Alle löschen', 'Delete all'); b.classList.remove('end'); }, 4000); return; }
+  S.recent = []; save(); fillLists(); renderBook(); nav.renderIdle?.(true); toast(tl('Zuletzt angefahrene Ziele gelöscht', 'Recent destinations deleted'));
+};
 $('#abook').addEventListener('click', e => {
   if (e.target.id === 'abook' || e.target.id === 'abClose') { $('#abook').classList.add('hidden'); return; }
   const b = e.target.closest('[data-ab],[data-rc]'); if (!b) return;

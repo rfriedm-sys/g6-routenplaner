@@ -36,6 +36,8 @@ const EN = {
 "Kürzeste": "Shortest",
 "Maut": "Tolls",
 "Mautstraßen meiden": "Avoid toll roads",
+"Alle löschen": "Delete all",
+"Zuletzt angefahren": "Recent destinations",
 "P Parken": "P Parking",
 "Alle": "All",
 "Parkhaus / Tiefgarage": "Car park / garage",

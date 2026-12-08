@@ -595,20 +595,46 @@ export class Nav {
     el.innerHTML = `<b>⚡ ${esc(s.c.name)}</b><span>${fmtNum(dKm, dKm >= 10 ? 0 : 1)} km · ${Math.round(this.socAt(s.routeOff))} % → ${s.target} %</span>${a?.known ? `<span class="${a.avail ? 'ok' : 'bad'}">${a.avail} / ${a.total} frei</span>` : ''}`;
   }
   // Ohne aktive Navigation: Schnellstart (geplante Route oder Ziel aus dem Adressbuch mit einem Tipp)
-  renderIdle() {
+  renderIdle(force = false) {
     const el = $('#navIdle');
     if (this.active) { el.classList.add('hidden'); return; }
     el.classList.remove('hidden');
     const p = this.app.plans?.[this.app.sel], dest = this.app.dest;
-    const places = [...(S.favorites || []), ...(S.recent || []).filter(r => !(S.favorites || []).some(f => Math.abs(f.lat - r.lat) < 1e-4 && Math.abs(f.lon - r.lon) < 1e-4))].slice(0, 8);
+    // Favoriten (max. 6) + die letzten 3 Ziele – sonst wird das Fenster zu groß
+    const recent = (S.recent || []).filter(r => !(S.favorites || []).some(f => Math.abs(f.lat - r.lat) < 1e-4 && Math.abs(f.lon - r.lon) < 1e-4)).slice(0, 3);
+    const places = [...(S.favorites || []).slice(0, 6), ...recent.map(r => ({ ...r, _recent: true }))];
+    const key = JSON.stringify([places.map(f => f.name + f.lat), !!(p && dest), dest?.name, S.uiLang]);
+    if (!force && key === this._idleKey && el.innerHTML) return;   // nur neu zeichnen, wenn sich etwas geändert hat
+    this._idleKey = key;
     el.innerHTML = `<h3>${U('Wohin?', 'Where to?')}</h3><div class="qgo">
       ${p && dest ? `<button class="go" data-go="plan">▶ ${U('Starten', 'Start')}: ${esc(dest.name.split(',')[0])}</button>` : ''}
-      ${places.map((f, i) => `<button data-qi="${i}" title="${esc(f.addr || f.name)}">${f.kind === 'fav' || f.kind === 'home' ? '★ ' : '🕘 '}${esc((f.name || '').split(',')[0])}</button>`).join('')}
+      ${places.map((f, i) => `<button data-qi="${i}" title="${esc(f.addr || f.name)}">${f._recent ? '🕘 ' : '★ '}${esc((f.name || '').split(',')[0])}</button>`).join('')}
       </div>${places.length ? '' : `<div class="small">${U('Ziele unter „Planen“ → „Meine Orte“ speichern – dann reicht hier ein Tipp.', 'Save places under “Plan” → “My places” – then one tap here starts navigation.')}</div>`}`;
     el.querySelector('[data-go]')?.addEventListener('click', () => this.start());
+    // Lange drücken (0,8 s) auf ein letztes Ziel: „✕ Entfernen“ – nochmal tippen löscht es aus „Zuletzt“
+    el.querySelectorAll('[data-qi]').forEach(b => {
+      const f = places[+b.dataset.qi]; let lp;
+      b.addEventListener('pointerdown', () => { lp = setTimeout(() => {
+        if (!f._recent) { toast(U('Favoriten bearbeitest du unter „Planen“ → „Meine Orte“.', 'Edit favourites under “Plan” → “My places”.')); b.dataset.lp = 'fav'; return; }
+        b.style.width = b.offsetWidth + 'px';   // Breite halten, sonst rutscht der Knopf in eine andere Zeile
+        b.dataset.lp = 'del'; b.classList.add('del'); b.textContent = U('✕ Entfernen', '✕ Remove');
+        setTimeout(() => { if (b.isConnected && b.dataset.lp === 'del') this.renderIdle(true); }, 4000);
+      }, 800); });
+      ['pointerleave', 'pointercancel'].forEach(ev => b.addEventListener(ev, () => clearTimeout(lp)));
+      // Loslassen nach dem Halten erzeugt einen Klick – den einen ignorieren (falls er kommt, sonst nach 350 ms vergessen)
+      b.addEventListener('pointerup', () => { clearTimeout(lp); if (b.dataset.lp && !b.dataset.released) { b.dataset.released = '1'; b._skip = true; setTimeout(() => { b._skip = false; }, 350); } });
+      b.addEventListener('contextmenu', e => e.preventDefault());
+    });
     el.querySelectorAll('[data-qi]').forEach(b => b.onclick = async () => {
-      const f = places[+b.dataset.qi]; b.disabled = true; b.textContent = S.uiLang === 'en' ? 'Planning …' : 'Plane …';
-      try { await this.app.quickGo(f); } catch (e) { toast(e.message); } finally { this.render(); }
+      const f = places[+b.dataset.qi];
+      if (b._skip) { b._skip = false; return; }
+      if (b.dataset.lp === 'fav') { delete b.dataset.lp; delete b.dataset.released; return; }
+      if (b.dataset.lp === 'del' && b.classList.contains('del')) {
+        S.recent = S.recent.filter(r => !(Math.abs(r.lat - f.lat) < 1e-4 && Math.abs(r.lon - f.lon) < 1e-4)); save();
+        toast(U('Aus „Zuletzt“ entfernt', 'Removed from recent')); this.renderIdle(true); return;
+      }
+      b.disabled = true; b.textContent = S.uiLang === 'en' ? 'Planning …' : 'Plane …';
+      try { await this.app.quickGo(f); } catch (e) { toast(e.message); } finally { this._idleKey = null; this.render(); }
     });
   }
   renderNext() {
