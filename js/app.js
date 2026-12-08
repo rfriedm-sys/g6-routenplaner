@@ -15,8 +15,9 @@ import { serverHealth, serverFetch, whoAmI, serverUrl } from './server.js';
 import { VOICES, speakNatural, voiceState } from './voice.js';
 import { applyLang } from './i18n.js';
 
-export const VERSION = '0.16.1';
+export const VERSION = '0.16.2';
 const NEWS = [
+  ['0.16.2', ['Sicherung gleicht jetzt zwischen deinen Geräten ab: beim Öffnen übernimmt jedes Gerät mit deinem Code den neuesten Stand (z. B. Orte und Vignetten vom Mac ins Auto)', 'Fahrten, Verbrauchsstatistik, Ladebuch und eigene Stationspreise beider Geräte werden zusammengeführt – nichts geht verloren', 'Ein älteres Gerät überschreibt nie mehr einen neueren Stand; haben beide geändert, fragt die App']],
   ['0.16.1', ['Routen berechnen startet sofort: kein Warten mehr bis zu 10 s auf ein genaues GPS – für den Start genügt die letzte bzw. ungefähre Position, der Standort wird im Hintergrund aktuell gehalten', 'Hoher Akku am Ziel (z. B. 80 %): der letzte Ladestopp lädt so weit wie nötig, auch über „laden bis“ – keine „nicht durchplanbaren“ Routen mehr, weil 2 % fehlen; knapp verfehlt gibt es einen Hinweis statt Abbruch']],
   ['0.16', ['Automatische Sicherung aller Daten (Einstellungen, Adressbuch, Vignetten, Ladebuch, Fahrten) verschlüsselt auf deinem Server, gebunden an deinen Zugangscode – nach gelöschtem Browser-Speicher holt der persönliche Link oder der Code alles zurück (Einstellungen → Konto & Geräte)', 'Navigation startet deutlich schneller: Lader und Blitzer werden über ein Raster der Route zugeordnet statt über alle Routenpunkte, die Karte wird nur einmal gezeichnet', 'Kartenbibliothek wird schon beim App-Start im Hintergrund geladen und bleibt über Updates gespeichert']],
   ['0.15.6', ['Vignetten: Datum lässt sich jetzt auch von Hand eintippen – das Jahr springt nicht mehr auf einen falschen Wert, unfertige Eingaben werden nicht gespeichert', 'Gewählte Laufzeit wird gemerkt: Kaufdatum ändern rechnet das Ablaufdatum neu', 'Kauf-Links geprüft: Rumänien jetzt etoll.ro (neue offizielle CNAIR-Plattform), Schweiz e-vignette.ch, Tschechien edalnice.gov.cz, Moldau evinieta.gov.md neu']],
@@ -1219,10 +1220,13 @@ setTimeout(async () => {
 startSync(() => { setUiLang(S.uiLang || 'de'); renderProvChips(); fillLists(); keyHint(); toast('Einstellungen vom anderen Gerät übernommen'); });
 // Sicherung: nach gelöschtem Speicher automatisch zurückholen (neu laden, damit alle Ansichten den Stand zeigen)
 const afterRestore = () => { try { sessionStorage.setItem('g6rp.restored', '1'); } catch {} location.reload(); };
-startBackup(afterRestore);
+startBackup(c => {
+  if (c === 'restored') afterRestore();
+  else if (c === 'conflict') toast(tl('Auf einem anderen Gerät wurde inzwischen auch geändert. Unter Einstellungen → Konto & Geräte wählen: „Aus Sicherung wiederherstellen“ (Stand des anderen Geräts) oder „Jetzt sichern“ (Stand von hier).', 'Data was also changed on another device. In Settings → Account & devices choose “Restore from backup” (other device) or “Back up now” (this device).'), 12000);
+}, () => !nav.active);
 // Kartenbibliothek für „Unterwegs“ schon im Hintergrund laden – dann startet die Navigation ohne Wartezeit
 setTimeout(() => { if (S.navMap === 'gl' && S.tomtomKey) import('./navmap.js').then(m => m.loadMapLibre()).catch(() => {}); }, 2500);
-try { if (sessionStorage.getItem('g6rp.restored')) { sessionStorage.removeItem('g6rp.restored'); setTimeout(() => toast(tl('Deine Daten wurden aus der Sicherung zurückgeholt.', 'Your data was restored from the backup.'), 6000), 800); } } catch {}
+try { if (sessionStorage.getItem('g6rp.restored')) { sessionStorage.removeItem('g6rp.restored'); setTimeout(() => toast(tl('Deine Daten wurden aus der Sicherung übernommen (neuester Stand).', 'Your data was loaded from the backup (latest version).'), 6000), 800); } } catch {}
 checkImport((msg, ok) => { toast(msg); if (ok) { syncPull().catch(() => {}); renderProvChips(); fillLists(); keyHint(); renderSettings(); $('#ver').textContent = 'v' + VERSION + (S.navMap !== 'gl' ? ' · flache Karte' : ''); } });
 window.addEventListener('hashchange', () => checkImport((msg, ok) => { toast(msg); if (ok) location.reload(); }));
 gpsOnce().then(drawMarkers);

@@ -184,7 +184,7 @@ const EN = {
 "Einstellungen automatisch zwischen meinen Geräten abgleichen": "Sync settings automatically between my devices",
 "Jetzt abgleichen": "Sync now",
 "Sicherung deiner Daten": "Backup of your data",
-"Alles – Einstellungen, Adressbuch, Vignetten, Tarife, Ladebuch, Fahrten – wird automatisch verschlüsselt auf deinem Server gesichert, gebunden an deinen Zugangscode. Wird der Browser-Speicher gelöscht, öffne einfach deinen persönlichen Link oder gib den Code ein: die App holt alles zurück.": "Everything – settings, address book, vignettes, tariffs, charging log, trips – is backed up automatically and encrypted on your server, tied to your access code. If the browser storage is cleared, just open your personal link or enter the code: the app restores everything.",
+"Alles – Einstellungen, Adressbuch, Vignetten, Tarife, Ladebuch, Fahrten – wird automatisch verschlüsselt auf deinem Server gesichert, gebunden an deinen Zugangscode. Jedes Gerät mit deinem Code (Mac, Auto) übernimmt beim Öffnen automatisch den neuesten Stand; Ladebuch und Fahrten werden zusammengeführt. Wird der Browser-Speicher gelöscht, öffne einfach deinen persönlichen Link: die App holt alles zurück.": "Everything – settings, address book, vignettes, tariffs, charging log, trips – is backed up automatically and encrypted on your server, tied to your access code. Every device with your code (Mac, car) picks up the latest version automatically when opened; charging log and trips are merged. If the browser storage is cleared, just open your personal link: the app restores everything.",
 "Jetzt sichern": "Back up now",
 "Aus Sicherung wiederherstellen": "Restore from backup",
 "Meinen persönlichen Link kopieren": "Copy my personal link",

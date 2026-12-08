@@ -14,6 +14,10 @@ const sha = s => crypto.subtle.digest('SHA-256', enc.encode(s));
 
 export const backupState = { status: '', at: 0 };
 let cache = null, lastSent = '', lastAt = 0, timer = null, applying = false;
+// Zeitpunkt der letzten eigenen Änderung auf diesem Gerät (getrennt gespeichert, damit es keine Änderungsschleife gibt)
+const CH = 'g6rp.changedAt';
+const changedAt = () => { try { return +localStorage.getItem(CH) || 0; } catch { return 0; } };
+const setChanged = t => { try { localStorage.setItem(CH, String(t)); } catch {} };
 
 async function slot() {
   const code = S.access?.code; if (!code) return null;
@@ -38,6 +42,7 @@ export async function backupNow(force = false, keepalive = false) {
   const sl = await slot(); if (!sl) return false;
   const snap = snapshot();
   if (!force && snap === lastSent) return false;
+  if (!force) { const c = await check(); if (c !== 'ok') { hooks.result?.(c); return false; } }
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, sl.k, enc.encode(snap));
   const t = Date.now(), body = JSON.stringify({ t, v: 1, iv: b64(iv), ct: b64(ct) });
@@ -48,22 +53,54 @@ export async function backupNow(force = false, keepalive = false) {
   return true;
 }
 
-/** Sicherung holen und übernehmen. Gibt true zurück, wenn Daten übernommen wurden. */
-export async function restore() {
-  if (!hasAccess()) throw new Error('Kein Zugangscode');
+async function fetchRemote() {
   const sl = await slot();
   const r = await serverFetch(`/sync/${sl.name}`, { cache: 'no-store' });
-  if (r.status === 404) { backupState.status = 'noch keine Sicherung'; return false; }
+  if (r.status === 404) return null;
   if (!r.ok) throw new Error('Sicherung laden fehlgeschlagen (' + r.status + ')');
   const j = await r.json();
   const data = JSON.parse(dec.decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(j.iv) }, sl.k, unb64(j.ct))));
-  applying = true;
-  for (const [k, v] of Object.entries(data)) if (!SKIP.has(k) && Object.hasOwn(S, k)) S[k] = v;   // nur bekannte Felder
+  return { t: j.t, data };
+}
+// Fahrten (= Verbrauchsstatistik und persönlicher Faktor), Ladebuch und eigene Stationspreise beider Geräte
+// zusammenführen – nichts geht verloren; Einstellungen, Adressbuch und Vignetten kommen aus dem neuesten Stand
+const LOGS = ['trips', 'charges'];
+const mergeLog = (a = [], b = []) => { const m = new Map(); for (const x of [...a, ...b]) if (x) m.set(String(x.start ?? x.t ?? JSON.stringify(x)), x); return [...m.values()].sort((x, y) => (x.start || 0) - (y.start || 0)); };
+function apply(remote) {
+  applying = true; let extra = false;
+  for (const [k, v] of Object.entries(remote.data)) {
+    if (SKIP.has(k) || !Object.hasOwn(S, k)) continue;   // nur bekannte Felder
+    if (LOGS.includes(k)) { S[k] = mergeLog(S[k], v); if (S[k].length > (v || []).length) extra = true; }
+    else if (k === 'stationPrices') S[k] = { ...(S[k] || {}), ...(v || {}) };
+    else S[k] = v;
+  }
   if (S.sync) S.sync.t = 0;          // Abgleich danach frisch vom Server holen
   sanitizeState(S);
-  S.backupT = j.t; save(); applying = false;
-  lastSent = snapshot(); lastAt = Date.now(); backupState.at = j.t; backupState.status = 'wiederhergestellt';
-  return true;
+  S.backupT = remote.t; save(); applying = false;
+  // Hat dieses Gerät eigene Fahrten/Ladevorgänge beigesteuert, gleich den gemeinsamen Stand sichern (beim nächsten Start)
+  setChanged(extra ? Date.now() : remote.t);
+  lastSent = extra ? '' : snapshot(); lastAt = 0; backupState.at = remote.t; backupState.status = 'wiederhergestellt';
+}
+/** Sicherung holen und übernehmen. Gibt true zurück, wenn Daten übernommen wurden. */
+export async function restore() {
+  if (!hasAccess()) throw new Error('Kein Zugangscode');
+  const remote = await fetchRemote();
+  if (!remote) { backupState.status = 'noch keine Sicherung'; return false; }
+  apply(remote); return true;
+}
+/**
+ * Abgleich mit der Sicherung: hat ein anderes Gerät inzwischen neuer gesichert?
+ *  – hier seit der letzten Sicherung nichts geändert → neueren Stand übernehmen ('restored')
+ *  – hier auch geändert → nichts überschreiben, Nutzer entscheiden lassen ('conflict')
+ *  – sonst 'ok' (hier darf gesichert werden)
+ */
+export async function check() {
+  if (!hasAccess()) return 'ok';
+  const remote = await fetchRemote();
+  if (!remote || remote.t <= (S.backupT || 0)) return 'ok';
+  if (changedAt() <= (S.backupT || 0) || looksFresh()) { apply(remote); return 'restored'; }
+  backupState.status = 'Neuerer Stand von anderem Gerät';
+  return 'conflict';
 }
 /** Nach dem Löschen des Speichers bzw. beim ersten Start mit Code: automatisch zurückholen */
 export async function restoreIfFresh() {
@@ -71,16 +108,24 @@ export async function restoreIfFresh() {
   try { return await restore(); } catch (e) { backupState.status = 'Fehler: ' + e.message; return false; }
 }
 
-export function startBackup(onRestored) {
+const hooks = {};
+/** onResult('restored' | 'conflict'); canReload(): darf jetzt neu geladen werden (nicht während der Navigation) */
+export function startBackup(onResult, canReload = () => true) {
+  hooks.result = c => { if (c === 'restored' && !canReload()) return; onResult?.(c); };
   // Browser bitten, die Daten nicht von selbst zu löschen (schützt nicht vor „Website-Daten löschen“)
   try { navigator.storage?.persist?.(); } catch {}
-  restoreIfFresh().then(ok => {
-    if (ok) onRestored?.();
-    else if (hasAccess() && !looksFresh()) { lastSent = ''; schedule(5000); }   // gleich nach dem Start einmal sichern
-  });
-  onChange(() => { if (!applying && hasAccess()) schedule(DEBOUNCE); });
+  const run = async () => {
+    if (!hasAccess() || !canReload()) return;
+    try {
+      const c = await check();
+      if (c !== 'ok') return hooks.result(c);
+      if (changedAt() > (S.backupT || 0) || !S.backupT) { lastSent = ''; schedule(5000); }   // eigene Änderungen noch nicht gesichert
+    } catch (e) { backupState.status = 'Fehler: ' + e.message; }
+  };
+  run();
+  onChange(() => { if (!applying) { setChanged(Date.now()); if (hasAccess()) schedule(DEBOUNCE); } });
   const flush = () => { if (timer) { clearTimeout(timer); timer = null; backupNow(false, true).catch(() => {}); } };
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); else run(); });
   addEventListener('pagehide', flush);
 }
 function schedule(ms) {
