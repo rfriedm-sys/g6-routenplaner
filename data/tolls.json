@@ -10,10 +10,10 @@
    ],
    "kind": "vignette",
    "what": [
-    "Rovinietă – Pflicht auf allen Straßen außerhalb von Orten (Autobahn und DN). Elektroautos zahlen den günstigsten Tarif (wie Euro 6).",
-    "Rovinietă – required on all roads outside towns (motorways and national roads). EVs pay the lowest rate (like Euro 6)."
+    "Rovinietă – Pflicht auf allen Straßen außerhalb von Orten (Autobahn und DN). Elektroautos zahlen den günstigsten Tarif (wie Euro 6). Nur offiziell kaufen (erovinieta.ro, ghiseul.ro, Tankstellen) – Fremdportale verlangen Aufschläge.",
+    "Rovinietă – required on all roads outside towns (motorways and national roads). EVs pay the lowest rate (like Euro 6). Buy only officially (erovinieta.ro, ghiseul.ro, fuel stations) – third-party sites add surcharges."
    ],
-   "url": "https://www.roviniete.ro",
+   "url": "https://www.erovinieta.ro",
    "checked": "2026-12-08"
   },
   "HUN": {
@@ -55,7 +55,7 @@
     "Elektroautos sind von der Vignette befreit – aber nur, wenn das Fahrzeug vorher bei eDálnice als befreit angemeldet wurde, sonst Strafe.",
     "EVs are exempt from the vignette – but only if the vehicle has been registered as exempt with eDálnice beforehand, otherwise a fine."
    ],
-   "url": "https://edalnice.cz",
+   "url": "https://edalnice.gov.cz",
    "checked": "2026-12-08"
   },
   "SVK": {
@@ -108,10 +108,10 @@
    ],
    "kind": "vignette",
    "what": [
-    "E-Vignette für Autobahnen (Jahresvignette).",
-    "E-vignette for motorways (annual)."
+    "E-Vignette für Autobahnen (Jahresvignette, CHF 40) – offiziell nur über e-vignette.ch (Via-Portal des BAZG); gilt sofort.",
+    "E-vignette for motorways (annual, CHF 40) – officially only via e-vignette.ch (FOCBS Via portal); valid immediately."
    ],
-   "url": "https://via.admin.ch",
+   "url": "https://www.e-vignette.ch",
    "checked": "2026-12-08"
   },
   "MDA": {
@@ -122,10 +122,10 @@
    ],
    "kind": "vignette",
    "what": [
-    "Vinietă für alle Straßen – für ausländische Fahrzeuge Pflicht.",
-    "Vinietă for all roads – required for foreign vehicles."
+    "E-Vinietă für alle Straßen – für ausländische Fahrzeuge Pflicht (7 Tage bis 180 Tage). Offiziell: evinieta.gov.md.",
+    "E-vinietă for all roads – required for foreign vehicles (7 to 180 days). Official: evinieta.gov.md."
    ],
-   "url": null,
+   "url": "https://evinieta.gov.md",
    "checked": "2026-12-08"
   },
   "SRB": {

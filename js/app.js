@@ -5,7 +5,7 @@ import { obd } from './obd.js';
 import { Nav } from './nav.js';
 import { Stats } from './stats.js';
 import { applyUiTheme, setThemePos, isDay, onTheme } from './theme.js';
-import { tollNotes, setVignette, tollsUpdated, tollsStale, tollsReady, TOLLS, vignette, nameOf, DURATIONS, untilFrom, expiring, daysLeft } from './tolls.js';
+import { tollNotes, setVignette, tollsUpdated, tollsStale, tollsReady, TOLLS, vignette, nameOf, DURATIONS, untilFrom, expiring, daysLeft, isDate } from './tolls.js';
 import { officialStatus } from './official.js';
 import { makeLink, checkImport } from './transfer.js';
 import { hasLive, liveAvail } from './ampwhere.js';
@@ -14,8 +14,9 @@ import { serverHealth, serverFetch, whoAmI, serverUrl } from './server.js';
 import { VOICES, speakNatural, voiceState } from './voice.js';
 import { applyLang } from './i18n.js';
 
-export const VERSION = '0.15.4';
+export const VERSION = '0.15.5';
 const NEWS = [
+  ['0.15.5', ['Vignetten: Datum lässt sich jetzt auch von Hand eintippen – das Jahr springt nicht mehr auf einen falschen Wert, unfertige Eingaben werden nicht gespeichert', 'Gewählte Laufzeit wird gemerkt: Kaufdatum ändern rechnet das Ablaufdatum neu', 'Kauf-Links geprüft: Rumänien jetzt erovinieta.ro (CNAIR), Schweiz e-vignette.ch, Tschechien edalnice.gov.cz, Moldau evinieta.gov.md neu']],
   ['0.15.4', ['Meine Vignetten (Einstellungen → Fahrzeug & OBD): je Land Kaufdatum, Laufzeit und Ablauf – Laufzeit wählen rechnet das Ablaufdatum aus; Erinnerung 14 Tage vor Ablauf; gilt automatisch im Fahrplan', 'Vignetten werden jetzt auch zwischen deinen Geräten abgeglichen']],
   ['0.15.3', ['Adresssuche findet wieder Firmen und Geschäfte (z. B. Euvetpet, Holde Agri, Vis Viridis, Agrifarm): neue TomTom-Ortssuche mit eigenem, größerem Kontingent', 'Eigene Orte (★ Favoriten, 🕘 zuletzt) stehen in der Suche ganz oben; Entfernung zu jedem Vorschlag']],
   ['0.15', ['Maut und Vignetten: im Fahrplan je Land der Route, mit Kauf-Link und „gültig bis“ (Tschechien: E-Auto-Befreiung anmelden); Erinnerung beim Navigationsstart. Regeln werden monatlich geprüft', 'Ladebuch unter „Mein Verbrauch“: erkennt Laden automatisch – auch nachträglich, wenn die App zu war (z. B. zu Hause über Nacht); Zuhause zum Hausstrompreis; Summen nach Schnelllader/AC/Zuhause und Anbieter; bearbeiten, von Hand eintragen, CSV-Export', 'Am Ladestopp: Restaurant, Imbiss, Café, Einkaufen, WC und Tankstelle in Gehweite (OpenStreetMap)', 'Problem melden: unter Einstellungen – kommt mit technischen Angaben beim Admin an']],
@@ -296,43 +297,81 @@ $('#btnSwap').onclick = () => { const s = app.start, d = app.dest; setStart(d); 
 $('#btnBook').onclick = openBook;
 
 // ---------------- Meine Vignetten ----------------
+const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+function vigState(iso) {
+  const v = vignette(iso); if (!v) return '';
+  const loc = S.uiLang === 'en' ? 'en-GB' : 'de-DE', days = daysLeft(v.until), notYet = v.from && v.from > todayISO();
+  return v.perm ? `<span class="ok">✓ ${tl('angemeldet', 'registered')}</span>` : days < 0 ? `<span class="bad">${tl('abgelaufen', 'expired')}</span>`
+    : notYet ? `<span class="warn">${tl('gültig ab', 'valid from')} ${new Date(v.from + 'T12:00').toLocaleDateString(loc)}</span>`
+    : days <= 14 ? `<span class="warn">${days === 0 ? tl('läuft heute ab', 'expires today') : tl(`läuft in ${days} Tag${days === 1 ? '' : 'en'} ab`, `expires in ${days} day${days === 1 ? '' : 's'}`)}</span>`
+    : `<span class="ok">✓ ${tl('gültig', 'valid')} · ${tl(`noch ${days} Tage`, `${days} days left`)}</span>`;
+}
+// Nur Status und die anderen Felder der Zeile auffrischen – das Feld, in dem gerade getippt wird, bleibt unangetastet
+function refreshVigRow(iso) {
+  const row = $(`#vigList [data-row="${iso}"]`), v = vignette(iso); if (!row || !v) return;
+  row.querySelector('.vigState').innerHTML = vigState(iso);
+  for (const [sel, val] of [['[data-vf]', v.from || ''], ['[data-vu]', v.until || ''], ['[data-vd]', v.dur || '']]) {
+    const el = row.querySelector(sel); if (el && el !== document.activeElement && el.value !== val) el.value = val;
+  }
+}
+const DMIN = '2020-01-01', DMAX = '2099-12-31';
 export function renderVignettes() {
-  const en = S.uiLang === 'en', loc = en ? 'en-GB' : 'de-DE', today = new Date().toISOString().slice(0, 10);
+  const en = S.uiLang === 'en';
   const isos = Object.keys(S.vignettes || {}).filter(iso => TOLLS[iso]).sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
   $('#vigList').innerHTML = isos.map(iso => {
-    const v = vignette(iso), T = TOLLS[iso], days = daysLeft(v.until);
-    const notYet = v.from && v.from > today;
-    const state = v.perm ? `<span class="ok">✓ ${tl('angemeldet', 'registered')}</span>` : days < 0 ? `<span class="bad">${tl('abgelaufen', 'expired')}</span>`
-      : notYet ? `<span class="warn">${tl('gültig ab', 'valid from')} ${new Date(v.from).toLocaleDateString(loc)}</span>` : days <= 14 ? `<span class="warn">${days === 0 ? tl('läuft heute ab', 'expires today') : tl(`läuft in ${days} Tag${days === 1 ? '' : 'en'} ab`, `expires in ${days} day${days === 1 ? '' : 's'}`)}</span>` : `<span class="ok">✓ ${tl('gültig', 'valid')}</span>`;
-    return `<div class="item vig"><span class="ccb">${T.cc}</span><div><div><b>${esc(nameOf(iso))}</b> · ${state}</div>
+    const v = vignette(iso), T = TOLLS[iso];
+    return `<div class="item vig" data-row="${iso}"><span class="ccb">${T.cc}</span><div><div><b>${esc(nameOf(iso))}</b> · <span class="vigState">${vigState(iso)}</span></div>
       ${T.kind === 'exempt' ? `<div class="small muted">${tl('Befreiung für Elektroautos – bei eDálnice angemeldet.', 'EV exemption – registered with eDálnice.')}</div>` : `<div class="vigRow">
-        <label>${tl('gekauft / gültig ab', 'bought / valid from')}<input type="date" data-vf="${iso}" value="${v.from || ''}"></label>
-        <label>${tl('Laufzeit', 'Duration')}<select data-vd="${iso}"><option value="">–</option>${DURATIONS.map(([k, n]) => `<option value="${k}">${n[en ? 1 : 0]}</option>`).join('')}</select></label>
-        <label>${tl('gültig bis', 'valid until')}<input type="date" data-vu="${iso}" value="${v.until || ''}"></label></div>`}</div>
+        <label>${tl('gekauft / gültig ab', 'bought / valid from')}<input type="date" data-vf="${iso}" min="${DMIN}" max="${DMAX}" value="${v.from || ''}"></label>
+        <label>${tl('Laufzeit', 'Duration')}<select data-vd="${iso}"><option value="">${tl('– von Hand –', '– manual –')}</option>${DURATIONS.map(([k, n]) => `<option value="${k}"${v.dur === k ? ' selected' : ''}>${n[en ? 1 : 0]}</option>`).join('')}</select></label>
+        <label>${tl('gültig bis', 'valid until')}<input type="date" data-vu="${iso}" min="${DMIN}" max="${DMAX}" value="${v.until || ''}"></label></div>`}</div>
       <div class="row" style="gap:6px;flex-wrap:nowrap">${T.url ? `<a class="btn" style="margin:0" target="_blank" rel="noopener" href="${T.url}" title="${tl('Offizielle Seite', 'Official site')}">↗</a>` : ''}<button class="btn" style="margin:0" data-vx="${iso}" aria-label="${tl('Entfernen', 'Remove')}">✕</button></div></div>`;
   }).join('') || `<div class="small muted">${tl('Noch keine Vignetten eingetragen.', 'No vignettes yet.')}</div>`;
   const avail = Object.entries(TOLLS).filter(([iso, T]) => (T.kind === 'vignette' || T.kind === 'exempt') && !isos.includes(iso)).sort((a, b) => nameOf(a[0]).localeCompare(nameOf(b[0])));
   $('#vigAdd').innerHTML = avail.map(([iso, T]) => `<option value="${iso}">${T.cc} – ${esc(nameOf(iso))}${T.kind === 'exempt' ? tl(' (E-Auto befreit, Anmeldung)', ' (EV exempt, registration)') : ''}</option>`).join('');
   $('#btnVigAdd').disabled = !avail.length;
-  $$('#vigList [data-vf]').forEach(el => el.onchange = () => { const iso = el.dataset.vf, v = vignette(iso); setVignette(iso, v.until, el.value); renderVignettes(); });
-  $$('#vigList [data-vu]').forEach(el => el.onchange = () => { const iso = el.dataset.vu; if (el.value) setVignette(iso, el.value); renderVignettes(); });
-  $$('#vigList [data-vd]').forEach(el => el.onchange = () => { const iso = el.dataset.vd, v = vignette(iso), from = v.from || today; if (el.value) { setVignette(iso, untilFrom(from, el.value), from); renderVignettes(); } });
-  $$('#vigList [data-vx]').forEach(b => b.onclick = () => {
-    if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = tl('Löschen?', 'Delete?'); b.classList.add('end'); setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = '✕'; b.classList.remove('end'); } }, 3000); return; }
-    setVignette(b.dataset.vx, ''); renderVignettes();
-  });
 }
+// Eingaben (einmal gebunden). „change“ kommt beim Tippen schon bei halben Jahreszahlen → nur plausible Daten speichern,
+// nichts neu aufbauen; beim Verlassen des Feldes einen unfertigen Wert auf den gespeicherten zurücksetzen.
+$('#vigList').addEventListener('change', e => {
+  const el = e.target, iso = el.dataset.vf || el.dataset.vu || el.dataset.vd; if (!iso) return;
+  const v = vignette(iso); if (!v) return;
+  if (el.dataset.vf) {
+    if (!isDate(el.value)) return;
+    const until = v.dur ? untilFrom(el.value, v.dur) : v.until;
+    setVignette(iso, until && until >= el.value ? until : untilFrom(el.value, '12m'), el.value);
+  } else if (el.dataset.vu) {
+    if (!isDate(el.value)) return;
+    setVignette(iso, el.value, v.from && v.from > el.value ? '' : undefined, null);
+  } else {
+    if (!el.value) { setVignette(iso, v.until, undefined, null); }
+    else { const from = isDate(v.from) ? v.from : todayISO(); setVignette(iso, untilFrom(from, el.value), from, el.value); }
+  }
+  refreshVigRow(iso);
+});
+$('#vigList').addEventListener('focusout', e => {
+  const el = e.target, iso = el.dataset.vf || el.dataset.vu; if (!iso || el.type !== 'date') return;
+  if (el.value && isDate(el.value)) return;
+  const v = vignette(iso); el.value = (el.dataset.vf ? v?.from : v?.until) || '';
+  if (el.dataset.vu || el.value) toast(tl('Datum unvollständig – bitte TT.MM.JJJJ eingeben', 'Incomplete date – please enter the full date'));
+  refreshVigRow(iso);
+});
+$('#vigList').addEventListener('click', e => {
+  const b = e.target.closest('[data-vx]'); if (!b) return;
+  if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = tl('Löschen?', 'Delete?'); b.classList.add('end'); setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = '✕'; b.classList.remove('end'); } }, 3000); return; }
+  setVignette(b.dataset.vx, ''); renderVignettes();
+});
 $('#btnVigAdd').onclick = () => {
   const iso = $('#vigAdd').value; if (!iso) return;
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayISO();
   if (TOLLS[iso].kind === 'exempt') setVignette(iso, '2099-12-31', today);
-  else setVignette(iso, untilFrom(today, '12m'), today);   // Vorschlag: ab heute 12 Monate – Datum danach anpassen
+  else setVignette(iso, untilFrom(today, '12m'), today, '12m');   // Vorschlag: ab heute 12 Monate – Datum danach anpassen
   renderVignettes();
 };
 // Erinnerung: einmal am Tag, wenn eine Vignette in ≤ 14 Tagen abläuft
 setTimeout(() => {
   const ex = expiring(); if (!ex.length) return;
-  const key = 'g6rp.vigRemind', day = new Date().toISOString().slice(0, 10);
+  const key = 'g6rp.vigRemind', day = todayISO();
   try { if (localStorage.getItem(key) === day) return; localStorage.setItem(key, day); } catch {}
   toast(ex.map(v => v.days < 0 ? tl(`Vignette ${nameOf(v.iso)} ist abgelaufen`, `${nameOf(v.iso)} vignette has expired`) : tl(`Vignette ${nameOf(v.iso)} läuft in ${v.days} Tag${v.days === 1 ? '' : 'en'} ab`, `${nameOf(v.iso)} vignette expires in ${v.days} day${v.days === 1 ? '' : 's'}`)).join(' · '), 8000);
 }, 4000);
@@ -707,7 +746,7 @@ function preheatHint(s) {
 function tollHTML(p, route) {
   if (!route?.countries?.length) return '';
   const notes = tollNotes(route.countries, app.lastOpt?.departTime || Date.now()); if (!notes.length) return '';
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayISO();
   return `<div class="tolls"><h3>${tl('Maut und Vignetten', 'Tolls and vignettes')}</h3>` + notes.map(n => {
     const need = n.kind === 'vignette' || n.kind === 'exempt';
     const state = !need ? `<span class="muted">${tl('Maut an der Strecke', 'pay on the road')}</span>`
@@ -716,14 +755,21 @@ function tollHTML(p, route) {
     return `<div class="toll"><b>${n.cc}</b><div><div><b>${esc(n.nameT)}</b> · ${state}</div><div class="small muted">${esc(n.whatT)}</div>
       ${need ? `<div class="row small" style="margin-top:6px;gap:6px">${n.url ? `<a class="btn small" style="margin:0" target="_blank" rel="noopener" href="${n.url}">${n.kind === 'exempt' ? tl('Anmelden', 'Register') : tl('Kaufen', 'Buy')} ↗</a>` : ''}
         ${n.kind === 'exempt' ? `<label class="check" style="margin:0"><input type="checkbox" data-vig="${n.iso}" data-perm="1" ${n.ok ? 'checked' : ''}> ${tl('ist angemeldet', 'is registered')}</label>`
-        : `<label style="margin:0">${tl('gültig bis', 'valid until')}</label><input type="date" data-vig="${n.iso}" min="${today}" value="${n.until || ''}" style="max-width:170px;min-height:38px;padding:4px 8px">`}</div>` : ''}</div></div>`;
+        : `<label style="margin:0">${tl('gültig bis', 'valid until')}</label><input type="date" data-vig="${n.iso}" min="${today}" max="2099-12-31" value="${n.until || ''}" style="max-width:170px;min-height:38px;padding:4px 8px">`}</div>` : ''}</div></div>`;
   }).join('') + `<div class="small ${tollsStale() ? 'warn' : 'muted'}">${tl('Regeln Stand', 'Rules as of')} ${new Date(tollsUpdated).toLocaleDateString(S.uiLang === 'en' ? 'en-GB' : 'de-DE')}${tollsStale() ? tl(' – älter als 6 Monate, bitte auf den offiziellen Seiten prüfen', ' – older than 6 months, please check the official sites') : tl(' · wird monatlich geprüft; maßgeblich sind die offiziellen Seiten', ' · checked monthly; the official sites are authoritative')}</div></div>`;
 }
 tollsReady.then(() => { if (app.plans?.length) renderSchedule(); });
+// Fahrplan: Datum erst übernehmen, wenn es vollständig ist; neu zeichnen erst beim Verlassen des Feldes (sonst springt der Fokus weg)
 document.addEventListener('change', e => {
   const el = e.target.closest('[data-vig]'); if (!el) return;
-  setVignette(el.dataset.vig, el.dataset.perm ? (el.checked ? '2099-12-31' : '') : el.value);
-  renderSchedule();
+  if (el.dataset.perm) { setVignette(el.dataset.vig, el.checked ? '2099-12-31' : ''); renderSchedule(); return; }
+  if (!isDate(el.value)) return;
+  setVignette(el.dataset.vig, el.value, undefined, null); el.dataset.dirty = '1';
+  if (el !== document.activeElement) renderSchedule();
+});
+document.addEventListener('focusout', e => {
+  const el = e.target.closest?.('input[type=date][data-vig]'); if (!el) return;
+  if (el.dataset.dirty) renderSchedule(); else if (el.value && !isDate(el.value)) el.value = vignette(el.dataset.vig)?.until || '';
 });
 // Was gibt es am Ladestopp? (lädt im Hintergrund, verzögert die Planung nicht)
 async function fillAmenities(p) {

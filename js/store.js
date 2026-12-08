@@ -127,12 +127,16 @@ export function sanitizeState(s = state) {
   s.favorites = (Array.isArray(s.favorites) ? s.favorites : []).filter(f => f && Number.isFinite(+f.lat) && Number.isFinite(+f.lon))
     .map(f => ({ ...f, lat: +f.lat, lon: +f.lon, name: str(f.name, 120), addr: f.addr == null ? f.addr : str(f.addr, 200) }));
   for (const k of ['homePrice', 'lossPct']) if (s[k] != null) s[k] = num(s[k]);
-  const dt = v => (/^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined);
+  // nur plausible Daten (Jahr 2000–2099) – beim Tippen entstehen sonst Werte wie 0002-12-08
+  const dt = v => (/^20\d{2}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(v) ? v : undefined);
+  const yearOn = f => { const d = new Date(f + 'T12:00'); d.setFullYear(d.getFullYear() + 1); d.setDate(d.getDate() - 1); return d.toISOString().slice(0, 10); };
   if (s.vignettes && typeof s.vignettes === 'object') {
     for (const [k, v] of Object.entries(s.vignettes)) {
       const o = typeof v === 'string' ? { until: v } : v || {};
-      if (!/^[A-Z]{3}$/.test(k) || !dt(o.until)) { delete s.vignettes[k]; continue; }
-      s.vignettes[k] = { until: o.until, ...(dt(o.from) ? { from: o.from } : {}), ...(o.perm ? { perm: true } : {}) };
+      // kaputtes Ablaufdatum, aber Kaufdatum ok → Eintrag behalten (12 Monate), statt ihn zu verlieren
+      const until = dt(o.until) || (dt(o.from) ? yearOn(o.from) : undefined);
+      if (!/^[A-Z]{3}$/.test(k) || !until) { delete s.vignettes[k]; continue; }
+      s.vignettes[k] = { until, ...(dt(o.from) ? { from: o.from } : {}), ...(o.perm ? { perm: true } : {}), ...(/^(\d+[dm]|year)$/.test(o.dur || '') && dt(o.until) ? { dur: o.dur } : {}) };
     }
   } else s.vignettes = {};
   return s;
