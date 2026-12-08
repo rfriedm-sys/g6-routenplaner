@@ -14,7 +14,7 @@ import { serverHealth, serverFetch, whoAmI, serverUrl } from './server.js';
 import { VOICES, speakNatural, voiceState } from './voice.js';
 import { applyLang } from './i18n.js';
 
-export const VERSION = '0.15';
+export const VERSION = '0.15.1';
 const NEWS = [
   ['0.15', ['Maut und Vignetten: im Fahrplan je Land der Route, mit Kauf-Link und „gültig bis“ (Tschechien: E-Auto-Befreiung anmelden); Erinnerung beim Navigationsstart. Regeln werden monatlich geprüft', 'Ladebuch unter „Mein Verbrauch“: erkennt Laden automatisch – auch nachträglich, wenn die App zu war (z. B. zu Hause über Nacht); Zuhause zum Hausstrompreis; Summen nach Schnelllader/AC/Zuhause und Anbieter; bearbeiten, von Hand eintragen, CSV-Export', 'Am Ladestopp: Restaurant, Imbiss, Café, Einkaufen, WC und Tankstelle in Gehweite (OpenStreetMap)', 'Problem melden: unter Einstellungen – kommt mit technischen Angaben beim Admin an']],
   ['0.14.5', ['„Wohin?“ zeigt nur noch die Favoriten und die letzten 3 Ziele', 'Letztes Ziel entfernen: im „Wohin?“-Fenster lange drücken (knapp 1 s), dann „✕ Entfernen“ antippen', 'Meine Orte: „Alle löschen“ für die zuletzt angefahrenen Ziele (einzeln weiter über ✕)']],
@@ -685,7 +685,10 @@ async function fillAmenities(p) {
       const n = r[k][0]; const lbl = tl(...L[k]);
       return `<span class="amenity" title="${esc(r[k].slice(0, 5).map(x => (x.name || lbl) + ' · ' + x.d + ' m').join('\n'))}">${lbl}${r[k].length > 1 ? ' ' + r[k].length : ''}${n.name ? ` <span class="muted">(${esc(n.name.slice(0, 22))}${r[k].length > 1 ? ' …' : ''}, ${n.d} m)</span>` : ` <span class="muted">${n.d} m</span>`}</span>`;
     });
-    if (r.wcAtFuel) parts.push(`<span class="amenity">${tl('WC an der Tankstelle', 'WC at fuel station')}</span>`);
+    // Lader an Tankstellen/Raststätten (Petrom, OMV, Rompetrol, MOL …): Shop und WC sind praktisch immer da
+    const atFuel = /petrom|omv|rompetrol|mol\b|lukoil|shell|socar|gazprom|nis\b|eko\b|aral|esso|jet\b|avia|orlen|benzinostation|raststätte|rasthof|autogrill|area de servicio/i.test(p.stops[i].c.name || '') || r.fuel.some(f => f.d < 120);
+    if (atFuel && !r.wc.length) parts.push(`<span class="amenity">${tl('Tankstelle: Shop und WC', 'Fuel station: shop and WC')}</span>`);
+    else if (r.wcAtFuel) parts.push(`<span class="amenity">${tl('WC an der Tankstelle', 'WC at fuel station')}</span>`);
     el.innerHTML = parts.length ? `<b>${tl('In Gehweite', 'Within walking distance')}:</b> ` + parts.join(' ') : `<span class="muted">${tl('In Gehweite nichts eingetragen (OpenStreetMap).', 'Nothing listed within walking distance (OpenStreetMap).')}</span>`;
   });
 }
