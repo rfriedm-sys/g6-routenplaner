@@ -18,8 +18,17 @@ export class Stats {
       if (o && Date.now() - (o.at || 0) < 30 * 60000) {
         if (o.trip) { this.trip = { ...o.trip, gaps: true, lastPos: null }; }
         if (o.charge) { this.charge = { ...o.charge, gaps: true }; }
+      } else if (o?.trip) {
+        // länger als 30 min weg: angefangene Fahrt nicht verwerfen, sondern mit dem letzten bekannten Stand abschließen
+        this.trip = { ...o.trip, gaps: true, lastPos: null }; setTimeout(() => this.endTrip('alt', o.at), 0);
       }
     } catch {}
+    // letzter Stand vom Auto (Akku, Kilometerstand) – daraus werden nicht aufgezeichnete Fahrten ergänzt
+    try { this.seen = JSON.parse(localStorage.getItem('g6rp.statSeen') || 'null'); } catch { this.seen = null; }
+    if (!this.seen && this.prevLast?.odo != null && this.prevLast?.soc != null) this.seen = { ...this.prevLast };
+    if (this.seen) this.gapFrom = this.seen;
+    obd.addEventListener('connected', () => { if (this.seen) this.gapFrom = this.seen; });
+    setTimeout(() => this.recalcGaps(), 0);
     obd.addEventListener('data', e => this.onData(e.detail));
     $$('#statRange button').forEach(b => b.onclick = () => { this.range = b.dataset.r; $$('#statRange button').forEach(x => x.classList.toggle('on', x === b)); this.render(); });
     $('#mDate').value = new Date().toISOString().slice(0, 10);
@@ -42,7 +51,10 @@ export class Stats {
     // Datenlücke (Verbindung weg, App im Hintergrund): Verbrauch dann über den Akkustand statt über die aufsummierte Leistung
     if (this.lastData && now - this.lastData > 30000) { if (this.trip) this.trip.gaps = true; if (this.charge) this.charge.gaps = true; }
     this.lastData = now;
-    if (!this.gapChecked && d.soc != null) { this.gapChecked = true; this.checkGap(d); }
+    // Lücke seit dem letzten Stand (App zu, OBD weg): erst mit frischem Kilometerstand auswerten
+    if (this.seen && now - this.seen.t > 5 * 60000) this.gapFrom = this.seen;
+    if (this.gapFrom && d.soc != null && d.odo != null) { const g = this.gapFrom; this.gapFrom = null; this.checkGap(g, d); }
+    if (d.soc != null && d.odo != null) { this.seen = { soc: d.soc, odo: d.odo, t: now, pos: this.pos }; if (now - (this.seenT || 0) > 15000) { this.seenT = now; try { localStorage.setItem('g6rp.statSeen', JSON.stringify(this.seen)); } catch {} } }
     if (charging && !this.charge) {
       this.endTrip('Laden');
       this.charge = { start: now, socFrom: d.soc, kWhIn0: d.kWhIn || 0, pos: this.pos, maxKW: 0, batT0: d.batTMax };
@@ -77,7 +89,7 @@ export class Stats {
       else localStorage.setItem('g6rp.open', JSON.stringify({ at: now, trip: this.trip && { ...this.trip, lastPos: null }, charge: this.charge }));
     } catch {}
   }
-  endTrip() {
+  endTrip(why, endT = Date.now()) {
     const t = this.trip; this.trip = null; this.stillSince = null; this.persist(Date.now(), true);
     $('#tripChip').classList.add('hidden');
     if (!t) return;
@@ -90,7 +102,7 @@ export class Stats {
     const kWh = !t.gaps && intKWh > 0 && (socKWh == null || socKWh < 1 || Math.abs(intKWh - socKWh) < Math.max(1.5, socKWh * 0.35)) ? intKWh : (socKWh ?? intKWh);
     const avg = t.vN ? t.vSum / t.vN : 50;
     const modelKWh = consumptionAt(Math.max(20, avg), t.temp ?? 15, 1) * km / 100;
-    S.trips.push({ start: t.start, end: Date.now(), km: +km.toFixed(1), kWh: +kWh.toFixed(2), avgSpeed: Math.round(avg), temp: t.temp ?? null, socFrom: t.soc0, socTo: t.soc1, modelKWh: +modelKWh.toFixed(2), auto: true });
+    S.trips.push({ start: t.start, end: endT, km: +km.toFixed(1), kWh: +kWh.toFixed(2), avgSpeed: Math.round(avg), temp: t.temp ?? null, socFrom: t.soc0, socTo: t.soc1, modelKWh: +modelKWh.toFixed(2), auto: true });
     save(); toast(`${TT_('Fahrt erfasst', 'Trip recorded')}: ${fmtNum(km)} km · ${fmtNum(kWh)} kWh`);
   }
   async endCharge(d) {
@@ -143,14 +155,38 @@ export class Stats {
     save(); toast(`${TT_('Ladevorgang erfasst', 'Charging session recorded')}: ${fmtNum(kWh)} kWh${name ? ' · ' + name : ''}${c.guessed ? TT_(' (nachträglich erkannt)', ' (detected afterwards)') : ''}`); this.render();
   }
   // Geladen, während die App zu war: Akku höher als beim letzten Mal, Kilometerstand gleich → Ladevorgang nachtragen
-  async checkGap(d) {
-    const last = this.prevLast;
-    if (!last || last.soc == null || d.soc == null) return;
-    const dSoc = d.soc - last.soc, sameOdo = last.odo == null || d.odo == null || Math.abs(d.odo - last.odo) <= 1;
-    if (dSoc < 3 || !sameOdo || Date.now() - last.t > 7 * 86400000) return;
-    if (S.charges.some(x => x.end > last.t - 60000)) return;               // schon erfasst (live)
-    const kWh = dSoc / 100 * S.vehicle.capacity, hours = Math.max(0.1, (Date.now() - last.t) / 3600000);
-    await this.saveCharge({ start: last.t, end: Date.now(), socFrom: last.soc, socTo: d.soc, kWh, maxKW: kWh / hours > 25 ? 50 : 11, pos: last.pos || this.pos, min: hours * 60, guessed: true });
+  // Zwischen zwei Aufzeichnungen ist etwas passiert, das die App nicht mitbekommen hat (App zu, OBD getrennt):
+  // gefahren → Fahrt aus dem Kilometerstand ergänzen; nur geladen → Ladevorgang aus dem Akkustand ergänzen.
+  async checkGap(last, d) {
+    if (!last || last.soc == null || d.soc == null || Date.now() - last.t > 14 * 86400000) return;
+    const dOdo = last.odo != null && d.odo != null ? d.odo - last.odo : null, dSoc = d.soc - last.soc;
+    if (dOdo != null && dOdo >= 2 && dOdo < 3000 && !this.trip) {
+      const temp = null, avg = 70;
+      S.trips.push({ start: last.t, end: Date.now(), km: dOdo, kWh: 0, avgSpeed: avg, temp, socFrom: last.soc, socTo: d.soc, modelKWh: +(consumptionAt(avg, 10, 1) * dOdo / 100).toFixed(2), auto: true, gap: true });
+      S.trips.sort((a, b) => a.start - b.start);
+      this.recalcGaps(true);
+      toast(TT_(`Nicht aufgezeichnete Fahrt ergänzt: ${fmtNum(dOdo, 0)} km (Kilometerstand)`, `Unrecorded trip added: ${fmtNum(dOdo, 0)} km (odometer)`));
+      return;
+    }
+    if ((dOdo == null || Math.abs(dOdo) <= 1) && dSoc >= 3) {
+      if (S.charges.some(x => x.end > last.t - 60000)) return;               // schon erfasst (live)
+      const kWh = dSoc / 100 * S.vehicle.capacity, hours = Math.max(0.1, (Date.now() - last.t) / 3600000);
+      await this.saveCharge({ start: last.t, end: Date.now(), socFrom: last.soc, socTo: d.soc, kWh, maxKW: kWh / hours > 25 ? 50 : 11, pos: last.pos || this.pos, min: hours * 60, guessed: true });
+    }
+  }
+  // Ergänzte Fahrten: Verbrauch = Akku-Differenz + alles, was dazwischen geladen wurde (auch später von Hand eingetragen).
+  // Unplausibel (fehlender Ladevorgang) → ohne kWh, zählt dann nur bei den Kilometern.
+  recalcGaps(force = false) {
+    const cap = S.vehicle.capacity, loss = 1 + (S.lossPct || 0) / 100; let ch = false;
+    for (const t of S.trips) {
+      if (!t.gap || t.socFrom == null || t.socTo == null) continue;
+      const inKWh = S.charges.filter(c => c.start >= t.start - 60000 && c.start <= t.end).reduce((a, c) => a + (c.manual ? c.kWh / loss : c.kWh), 0);
+      const e = (t.socFrom - t.socTo) / 100 * cap + inKWh, per = e / t.km * 100;
+      const ok = per >= 10 && per <= 45, kWh = ok ? +e.toFixed(2) : 0;
+      if (t.kWh !== kWh || !!t.incomplete === ok) { t.kWh = kWh; t.incomplete = !ok; t.chargedIn = +inKWh.toFixed(1); ch = true; }
+    }
+    if (ch || force) save();
+    return ch;
   }
   addManual() {
     const km = +$('#mKm').value, kWh = +$('#mKWh').value;
@@ -176,18 +212,19 @@ export class Stats {
     const [a, b, label] = this.bounds();
     const trips = S.trips.filter(x => x.start >= a && x.start < b), ch = S.charges.filter(x => x.start >= a && x.start < b);
     const km = trips.reduce((s, x) => s + x.km, 0), kWh = trips.reduce((s, x) => s + x.kWh, 0);
+    const kmE = trips.filter(x => x.kWh > 0).reduce((s, x) => s + x.km, 0);   // Ø-Verbrauch nur über Fahrten mit bekannter Energie
     const chKWh = ch.reduce((s, x) => s + x.kWh, 0), cost = ch.reduce((s, x) => s + toDisplay(x.cost || 0, x.cur || 'EUR'), 0);
     const avgCt = chKWh ? cost / chKWh : toDisplay(tariffOf('other').price || 0, tariffOf('other').cur || 'EUR');
     $('#statLabel').textContent = label;
     const tile = (l, v, sub) => `<div class="stat"><div class="lbl">${l}</div><div class="v">${v}</div><div class="small muted">${sub}</div></div>`;
     $('#statTiles').innerHTML = tile(TT_('Strecke', 'Distance'), fmtNum(km, 0) + ' km', plural(trips.length, 'Fahrt', 'Fahrten', 'trip', 'trips')) + tile(TT_('Verbraucht', 'Used'), fmtNum(kWh) + ' kWh', TT_('aus dem Akku', 'from the battery')) +
-      tile(TT_('Ø Verbrauch', 'Ø consumption'), km ? fmtNum(kWh / km * 100) : '–', 'kWh/100 km') + tile(TT_('Geladen', 'Charged'), fmtNum(chKWh) + ' kWh', plural(ch.length, 'Ladevorgang', 'Ladevorgänge', 'session', 'sessions')) +
+      tile(TT_('Ø Verbrauch', 'Ø consumption'), kmE ? fmtNum(kWh / kmE * 100) : '–', 'kWh/100 km') + tile(TT_('Geladen', 'Charged'), fmtNum(chKWh) + ' kWh', plural(ch.length, 'Ladevorgang', 'Ladevorgänge', 'session', 'sessions')) +
       tile(TT_('Ladekosten', 'Charging cost'), money(cost), ch.length ? TT_('erfasst', 'recorded') : TT_('keine erfasst', 'none recorded')) + tile(TT_('Fahrstrom', 'Driving energy'), money(kWh * avgCt), TT_('zum Ø-Ladepreis', 'at avg. charging price')) +
       tile(TT_('Ø Tempo', 'Ø speed'), trips.length ? Math.round(trips.reduce((s, x) => s + x.avgSpeed * x.km, 0) / (km || 1)) + ' km/h' : '–', TT_('gewichtet', 'weighted')) +
       tile(TT_('Ø Temperatur', 'Ø temperature'), trips.filter(x => x.temp != null).length ? fmtNum(trips.filter(x => x.temp != null).reduce((s, x) => s + x.temp, 0) / trips.filter(x => x.temp != null).length, 0) + ' °C' : '–', TT_('außen', 'outside'));
     const f = personalFactor(), n = S.trips.filter(x => x.modelKWh > 0.5).length;
     $('#factorBox').innerHTML = n ? `<div style="font-size:40px;font-weight:800">${fmtNum(f, 2)}</div><div class="small">${TT_(`aus ${n} Fahrt${n === 1 ? '' : 'en'} · du brauchst ${f >= 1 ? fmtNum((f - 1) * 100, 0) + ' % mehr' : fmtNum((1 - f) * 100, 0) + ' % weniger'} als das Modell`, `from ${n} trip${n === 1 ? '' : 's'} · you need ${f >= 1 ? fmtNum((f - 1) * 100, 0) + ' % more' : fmtNum((1 - f) * 100, 0) + ' % less'} than the model`)}</div>` : `<div>${TT_('— Noch keine Fahrten. Das Modell rechnet mit Faktor 1,00.', '— No trips yet. The model uses factor 1.00.')}</div>`;
-    $('#tripList').innerHTML = S.trips.slice().reverse().slice(0, 60).map((x, i) => `<div class="item"><span class="cdot" style="background:${x.auto ? '#3e6ae1' : '#8a9099'}"></span><div><b>${new Date(x.start).toLocaleDateString(S.uiLang === 'en' ? 'en-GB' : 'de-DE')} ${x.auto ? fmtTime(x.start) + '–' + fmtTime(x.end) : ''}</b> · ${fmtNum(x.km)} km · ${fmtNum(x.kWh)} kWh · <b>${fmtNum(x.kWh / x.km * 100)} kWh/100</b><div class="small muted">Ø ${x.avgSpeed} km/h${x.temp != null ? ' · ' + Math.round(x.temp) + ' °C' : ''}${x.socFrom != null ? ` · ${Math.round(x.socFrom)} → ${Math.round(x.socTo)} %` : ''} · ${TT_('Modell', 'model')} ${fmtNum(x.modelKWh)} kWh${x.note ? ' · ' + esc(x.note) : ''}</div></div><button class="btn" data-del="${S.trips.length - 1 - i}">✕</button></div>`).join('') || `<div class="small muted">${TT_('Noch keine Fahrten.', 'No trips yet.')}</div>`;
+    $('#tripList').innerHTML = S.trips.slice().reverse().slice(0, 60).map((x, i) => `<div class="item"><span class="cdot" style="background:${x.auto ? '#3e6ae1' : '#8a9099'}"></span><div><b>${new Date(x.start).toLocaleDateString(S.uiLang === 'en' ? 'en-GB' : 'de-DE')} ${x.auto ? fmtTime(x.start) + '–' + fmtTime(x.end) : ''}</b> · ${fmtNum(x.km)} km · ${x.incomplete ? `<span class="warn">${TT_('Energie unbekannt – Ladevorgang dazwischen fehlt?', 'energy unknown – charge in between missing?')}</span>` : `${fmtNum(x.kWh)} kWh · <b>${fmtNum(x.kWh / x.km * 100)} kWh/100</b>`}${x.gap ? ` <span class="small muted">(${TT_('ergänzt aus Kilometerstand', 'added from odometer')})</span>` : ''}<div class="small muted">Ø ${x.avgSpeed} km/h${x.temp != null ? ' · ' + Math.round(x.temp) + ' °C' : ''}${x.socFrom != null ? ` · ${Math.round(x.socFrom)} → ${Math.round(x.socTo)} %` : ''} · ${TT_('Modell', 'model')} ${fmtNum(x.modelKWh)} kWh${x.note ? ' · ' + esc(x.note) : ''}</div></div><button class="btn" data-del="${S.trips.length - 1 - i}">✕</button></div>`).join('') || `<div class="small muted">${TT_('Noch keine Fahrten.', 'No trips yet.')}</div>`;
     $('#tripList').querySelectorAll('[data-del]').forEach(b => b.onclick = () => { if (confirm(TT_('Fahrt löschen?', 'Delete trip?'))) { S.trips.splice(+b.dataset.del, 1); save(); this.render(); } });
     this.renderCharges(ch, label);
   }
@@ -239,7 +276,7 @@ export class Stats {
     const t0 = $('#cDate').value ? new Date($('#cDate').value).getTime() : Date.now(), name = $('#cName').value.trim();
     const home = /^(zuhause|home|acasă|acasa)$/i.test(name);
     S.charges.push({ start: t0, end: t0, kWh, cost: +$('#cCost').value || 0, cur: $('#cCur').value, name, provider: home ? 'home' : providerOf(name).id, maxKW: +$('#cKW').value || 0, home, manual: true });
-    S.charges.sort((a, b) => a.start - b.start); save();
+    S.charges.sort((a, b) => a.start - b.start); this.recalcGaps(); save();
     ['#cKWh', '#cCost', '#cName', '#cKW'].forEach(s => $(s).value = ''); toast('Ladevorgang gespeichert'); this.render();
   }
 }

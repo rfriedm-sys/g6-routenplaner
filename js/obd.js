@@ -105,6 +105,8 @@ export class OBD extends EventTarget {
       }
       if (!w || !n) throw new Error(T('Adapter-Schnittstelle nicht gefunden', 'Adapter interface not found'));
       this.w = w; this.n = n; this.ecu = null; this.rx = ''; this.pending = null;
+      // nach dem Neuverbinden alles sofort frisch lesen; alter Kilometerstand darf nicht als neuer gelten
+      this.round = 0; delete this.data.odo;
       await n.startNotifications();
       if (!n._g6) { n.addEventListener('characteristicvaluechanged', e => this.onData(e)); n._g6 = true; }
       await this.init();

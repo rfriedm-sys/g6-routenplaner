@@ -244,7 +244,7 @@ export function tariffOf(pid) { return state.providers[pid] || state.providers.o
 
 // Persönlicher Faktor: echter Verbrauch / Modell, gewichtet nach Strecke
 export function personalFactor() {
-  const t = state.trips.filter(x => x.modelKWh > 0.5 && x.kWh > 0.3 && x.km > 3);
+  const t = state.trips.filter(x => !x.gap && x.modelKWh > 0.5 && x.kWh > 0.3 && x.km > 3);   // ergänzte Fahrten haben kein echtes Tempo/Wetter
   if (!t.length) return 1;
   const km = t.reduce((a, x) => a + x.km, 0);
   const f = t.reduce((a, x) => a + (x.kWh / x.modelKWh) * x.km, 0) / km;
