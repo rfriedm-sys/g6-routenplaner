@@ -129,12 +129,17 @@
         <div id="navBanner" class="banner hidden"></div>
       </div>
       <div class="navTR">
-        <div class="pill speed"><span id="tSpeed" class="v">–</span><span class="u">km/h</span><span id="tLimit"></span></div>
-        <button class="pill soc" id="socPill" style="border:0;font:inherit;cursor:pointer"><span id="tSoc" class="v">–</span><span id="tBat" class="u"></span></button>
-        <button id="navStat" class="pill tiny stat" style="border:0;font:inherit;cursor:pointer"></button>
-        <div id="nextPill" class="pill next hidden"></div>
-        <div class="pill tiny"><span id="navClock">--:--</span> · <span id="navGps">GPS …</span></div>
-        <div id="tRadar" class="pill tiny hidden"></div>
+        <div class="lp">
+          <div class="lpc speed"><div class="lpv"><span id="tSpeed" class="v">–</span><span class="u">km/h</span></div><span id="tLimit"></span></div>
+          <button class="lpc bat" id="socPill">
+            <div class="lpl"><span id="tBatLbl">Akku</span><span id="navStat" class="st"></span></div>
+            <div class="lpv"><span id="tSoc" class="v">–</span><span id="tPow" class="side"></span></div>
+            <div id="tBat" class="lps"></div>
+          </button>
+          <div id="nextPill" class="lpc next hidden"></div>
+          <div id="tRadar" class="lpc lps hidden"></div>
+          <div class="lpf"><span id="navClock">--:--</span><span id="navGps">GPS …</span><span id="navNet" class="bad hidden">kein Internet</span></div>
+        </div>
       </div>
       <div class="navBL">
         <button id="btnNavEnd" class="fab end" title="Navigation beenden">✕<small>Ende</small></button>

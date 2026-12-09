@@ -61,7 +61,6 @@ export class Nav {
     obd.addEventListener('data', () => this.renderTiles());
     // Status OBD / Internet – sichtbar, ohne zu raten (Alter der Werte, getrennt, kein Netz)
     setInterval(() => this.renderStat(), 2000);
-    $('#navStat').onclick = () => { if (!obd.connected && obd.supported) obd.connect(true); };
     $('#socPill').onclick = () => { if (!obd.connected && obd.supported) obd.connect(true); };
     setInterval(() => { $('#navClock').textContent = fmtTime(Date.now()); }, 5000);
   }
@@ -100,7 +99,7 @@ export class Nav {
   }
   watchGps() {
     if (this.watch != null || !navigator.geolocation) return;
-    this.watch = navigator.geolocation.watchPosition(p => this.onPos(p), e => { $('#navGps').textContent = 'GPS: ' + e.message; }, { enableHighAccuracy: true, maximumAge: 1000, timeout: 20000 });
+    this.watch = navigator.geolocation.watchPosition(p => this.onPos(p), e => { $('#navGps').textContent = U('GPS fehlt', 'no GPS'); console.warn('GPS', e.message); }, { enableHighAccuracy: true, maximumAge: 1000, timeout: 20000 });
   }
   say(t, maxWait) {
     if (!this.sound) return;
@@ -282,7 +281,7 @@ export class Nav {
     const c = pos.coords;
     this.gps = { lat: c.latitude, lon: c.longitude, acc: c.accuracy, heading: c.heading, speed: c.speed != null ? c.speed * 3.6 : null, t: pos.timestamp };
     this.app.gps = this.gps;
-    $('#navGps').textContent = `GPS ±${Math.round(c.accuracy)} m · Route: ${this.route?.source || '–'}`;
+    $('#navGps').textContent = `GPS ±${Math.round(c.accuracy)} m`;
     // Fahrtrichtung: GPS-Kurs, sonst aus den letzten Positionen
     if (c.heading != null && !isNaN(c.heading) && (this.gps.speed ?? 0) > 8) this.heading = c.heading;
     else if ((this.gps.speed ?? 10) > 8 && this.lastFix && TT.dist(this.lastFix, this.gps) > 25) {
@@ -682,7 +681,8 @@ export class Nav {
     if (!s || $('#navStage')._cls === 'w-l') { el.classList.add('hidden'); return; }
     el.classList.remove('hidden');
     const dKm = Math.max(0, (s.routeOff - this.offM) / 1000), a = s.c.avail;
-    el.innerHTML = `<b>⚡ ${esc(s.c.name)}</b><span>${fmtNum(dKm, dKm >= 10 ? 0 : 1)} km · ${Math.round(this.socAt(s.routeOff))} % → ${s.target} %</span>${a?.known ? `<span class="${a.avail ? 'ok' : 'bad'}">${a.avail} / ${a.total} frei</span>` : ''}`;
+    el.innerHTML = `<div class="lpl"><span>⚡ ${U('Nächster Ladestopp', 'Next charging stop')}</span></div><div class="nm">${esc(s.c.name)}</div>`
+      + `<div class="lps">${fmtNum(dKm, dKm >= 10 ? 0 : 1)} km · ${Math.round(this.socAt(s.routeOff))} % → ${s.target} %${a?.known ? ` · <span class="${a.avail ? 'ok' : 'bad'}">${U(`${a.avail}/${a.total} frei`, `${a.avail}/${a.total} free`)}</span>` : ''}</div>`;
   }
   // Ohne aktive Navigation: Schnellstart (geplante Route oder Ziel aus dem Adressbuch mit einem Tipp)
   renderIdle(force = false) {
@@ -753,25 +753,34 @@ export class Nav {
   renderStat() {
     const el = $('#navStat'); if (!el) return;
     const age = obd.age;
-    const o = !obd.supported ? '' : obd.connected && age != null && age < 10 ? `<span class="ok">● ${U('OBD live', 'OBD live')}</span>`
-      : obd.connected ? `<span class="warn">● OBD ${age == null ? U('wartet …', 'waiting …') : U(`Werte ${Math.round(age)} s alt`, `data ${Math.round(age)} s old`)}</span>`
-      : obd.device && !obd.userOff ? `<span class="bad">● ${U('OBD getrennt – verbinde neu …', 'OBD lost – reconnecting …')}</span>`
-      : `<span class="bad">● ${U('OBD aus – tippen zum Verbinden', 'OBD off – tap to connect')}</span>`;
-    const n = net.online ? '' : `<span class="bad">📶 ${U('kein Internet', 'no internet')}</span>`;
-    el.innerHTML = o + n; el.classList.toggle('hidden', !o && !n);
+    // kurz und eindeutig; parkt das Auto, schlafen die Steuergeräte – dann kommen keine Werte, obwohl der Adapter verbunden ist
+    el.innerHTML = !obd.supported ? '' : obd.connected && age != null && age < 10 ? `<span class="ok">● OBD live</span>`
+      : obd.connected && (age == null || age < 60) ? `<span class="warn">● ${age == null ? U('verbinde …', 'connecting …') : U(`${Math.round(age)} s alt`, `${Math.round(age)} s old`)}</span>`
+      : obd.connected ? `<span class="warn">● ${U('keine Werte – Auto aus?', 'no data – car off?')}</span>`
+      : obd.device && !obd.userOff ? `<span class="bad">● ${U('getrennt', 'lost')}</span>`
+      : `<span class="bad">● ${U('OBD aus', 'OBD off')}</span>`;
+    $('#tBatLbl').textContent = U('Akku', 'Battery');
+    $('#navNet').textContent = U('kein Internet', 'no internet');
+    $('#navNet').classList.toggle('hidden', net.online);
   }
   renderTiles() {
     const d = obd.data;
     const sp = d.speed != null && obd.connected ? d.speed : this.gps?.speed;
     $('#tSpeed').textContent = sp != null ? Math.round(sp) : '–';
     const lim = this.active ? (this.currentLimit()?.kmh ?? null) : null; const over = lim && sp != null && sp > lim + (S.warn.speedTol || 5);
-    $('#tLimit').innerHTML = lim ? `<div class="sign ${over ? 'over' : ''}">${lim}</div>` : '<div class="small muted">kein Limit</div>';
-    $('#tRadar').textContent = S.warn.radar ? (this.radarAllowed() ? `Blitzer-Warnung an${this.cams?.length ? ' · ' + this.cams.filter(c => c.on).length + ' an der Route' : ''}` : `Blitzer-Warnung aus${this.country ? ' (in ' + this.country + ' nicht erlaubt)' : ''}`) : '';
+    $('#tLimit').innerHTML = lim ? `<div class="sign ${over ? 'over' : ''}">${lim}</div>` : `<div class="small">${U('kein Limit', 'no limit')}</div>`;
+    const radar = S.warn.radar ? (this.radarAllowed() ? U('Blitzer-Warnung an', 'Speed camera alerts on') + (this.cams?.length ? ' · ' + this.cams.filter(c => c.on).length + U(' an der Route', ' on route') : '') : U('Blitzer-Warnung aus', 'Speed camera alerts off') + (this.country ? U(` (in ${this.country} nicht erlaubt)`, ` (not allowed in ${this.country})`) : '')) : '';
+    $('#tRadar').textContent = radar; $('#tRadar').classList.toggle('hidden', !radar || !this.active);
     const live = this.liveSoc();
     const lc = lastCar();
     $('#tSoc').textContent = live != null ? Math.round(live) + ' %' : (lc?.soc != null ? Math.round(lc.soc) + ' %' : '–');
     const bt = d.batTMax ?? lc?.batTMax;
-    $('#tBat').innerHTML = (live != null ? 'vom Auto, live' : lc ? `zuletzt ${fmtTime(lc.t)}` : (obd.supported ? '<span style="color:var(--link);font-weight:600">OBD verbinden</span>' : 'OBD nicht verbunden')) + (bt != null ? `<br><span class="${bt < 15 ? 'bad' : bt < 25 ? 'warn' : 'ok'}">● ${Math.round(bt)} °C ${bt < 15 ? 'kalt' : bt < 25 ? 'kühl' : 'gut'}</span> <span class="muted">Akku</span>${d.coolant != null && obd.connected ? ` <span class="muted">· Kühlung ${Math.round(d.coolant)} °C</span>` : ''}` : '') + (d.powerKW != null && obd.connected ? `<br>${fmtNum(d.powerKW)} kW` : '');
+    $('#tPow').textContent = d.powerKW != null && obd.connected && (obd.age ?? 99) < 60 ? `${fmtNum(d.powerKW)} kW` : '';
+    // eine Zeile: Akkutemperatur (farbig nach Ladetauglichkeit) · Kühlung – ohne Live-Werte: Stand von wann
+    const temp = bt != null ? `<span class="${bt < 15 ? 'bad' : bt < 25 ? 'warn' : 'ok'}">${U('Akku', 'Battery')} ${Math.round(bt)} °C</span>${d.coolant != null && obd.connected ? ` · ${U('Kühlung', 'Coolant')} ${Math.round(d.coolant)} °C` : ''}` : '';
+    $('#tBat').innerHTML = live != null ? (temp || U('live vom Auto', 'live from car'))
+      : lc ? `${U('Stand', 'as of')} ${fmtTime(lc.t)}${temp ? ' · ' + temp : ''}`
+      : obd.supported ? `<b style="color:var(--link)">${U('Tippen: OBD verbinden', 'Tap: connect OBD')}</b>` : U('OBD nicht verbunden', 'OBD not connected');
   }
   renderDest() {
     const el = $('#destTile');

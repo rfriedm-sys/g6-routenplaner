@@ -1,4 +1,5 @@
 import './net.js';   // zuerst: Zeitgrenze und Netzstatus für alle Anfragen
+import './controls.js';   // eigene Auswahllisten und Kalender
 import { S, save, PROVIDERS, allProviders, addProvider, priceFor, stationKey, isAC, providerOf, tariffOf, personalFactor, DEFAULTS, CURRENCIES, money, refreshFx, toDisplay } from './store.js';
 import * as TT from './tomtom.js';
 import { planFull, socProfile, chargeMinutes, stopCost } from './planner.js';
@@ -16,8 +17,9 @@ import { serverHealth, serverFetch, whoAmI, serverUrl } from './server.js';
 import { VOICES, speakNatural, voiceState } from './voice.js';
 import { applyLang } from './i18n.js';
 
-export const VERSION = '0.16.5';
+export const VERSION = '0.17.0';
 const NEWS = [
+  ['0.17.0', ['Live-Daten in „Unterwegs“ neu gestaltet: gleich breite, bündige Kacheln mit einheitlicher Schrift – Tempo, Akku (Ladestand, Leistung, Akku- und Kühlmitteltemperatur, OBD-Status), nächster Ladestopp, Uhrzeit/GPS', 'Eigene, große Auswahllisten und ein eigener Kalender im App-Design (Tag/Nacht) statt der winzigen Browser-Fenster – überall in der App, beim Abfahrtsfeld mit Uhrzeit', 'OBD im Stand: „keine Werte – Auto aus?“ statt hochzählender Sekunden']],
   ['0.16.5', ['Zieleingabe schnell: Vorschläge erscheinen schrittweise – eigene Orte sofort, TomTom sobald da; die kostenlose OpenStreetMap-Suche (Photon) bremst nicht mehr (höchstens 3,5 s, bei Ausfall 5 min Pause)', 'Adresse beim Tippen auf die Karte bzw. „Hier“ ebenso abgesichert']],
   ['0.16.4', ['Ladebuch: ein Ladevorgang endet erst nach 90 s ohne Laden (oder beim Losfahren) – ein kurzer Aussetzer teilt ihn nicht mehr; zerstückelte Ladungen am selben Ort werden zusammengeführt', 'Ladebuch zeigt kWh im Akku und ungefähr an der Säule (mit Ladeverlusten)', 'Englische Oberfläche vervollständigt: Adressbuch, Mein Verbrauch, Fahrplan, Routenkarten, Navigation, Laden & Tarife, Konto, Problem melden, Hinweise des Planers', 'Abbiegekarte in der App-Sprache (nicht mehr in der Ansage-Sprache)']],
   ['0.16.3', ['Route wieder sichtbar in „Unterwegs“ (ging beim Wechsel auf die Tageskarte verloren) – gefahrenes Stück grau, offene Strecke blau', 'Kein Hängen mehr bei schlechtem Netz: Zeitgrenze für alle Anfragen, Hinweis „Kein Internet“; Navigation läuft nach Neustart mit der gespeicherten Route sofort weiter, auch offline', 'Fahrten und Ladevorgänge überstehen Neustarts und Verbindungsabbrüche; Verbrauch dann aus dem Akkustand – keine Bruchstücke wie 1,5 kWh mehr', 'OBD-Status in der Navigation (live / Werte alt / getrennt) und automatisches Neuverbinden; Live-Werte schneller', 'Vorwärm-Hinweis früher (abhängig von Akku- und Außentemperatur), Kühlmitteltemperatur als Kontrolle', 'Dicht folgende Abbiegungen: „… dann links“ in der Ansage und deutlich in der Anzeige']],
