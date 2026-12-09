@@ -17,8 +17,9 @@ import { serverHealth, serverFetch, whoAmI, serverUrl } from './server.js';
 import { VOICES, speakNatural, voiceState } from './voice.js';
 import { applyLang } from './i18n.js';
 
-export const VERSION = '0.17.2';
+export const VERSION = '0.17.3';
 const NEWS = [
+  ['0.17.3', ['OBD: Beim Neuverbinden konnten zwei Abfrage-Schleifen gleichzeitig laufen – Befehle und Antworten vermischten sich, es kamen keine Werte („verbunden, aber keine Daten“). Behoben; letzte Adapter-Antwort steht unter Einstellungen → Fahrzeug']],
   ['0.17.2', ['Fahrten gehen nicht mehr verloren: Was gefahren wurde, während die App zu oder das OBD getrennt war, wird beim nächsten Verbinden aus dem Kilometerstand ergänzt. Verbrauch = Akku-Differenz plus alles, was dazwischen geladen wurde – auch später von Hand eingetragene Ladungen zählen', 'Eine angefangene Fahrt wird nach längerer Pause nicht mehr verworfen, sondern abgeschlossen', 'Nach dem Neuverbinden liest der Adapter sofort alle Werte frisch']],
   ['0.17.1', ['Geräte-Abgleich neu: Mac und Auto sind ein Klon – Einstellungen, Adressbuch, Vignetten, Fahrten und Ladebuch gleichen sich alle 2 Minuten still ab, ohne Meldungen. Je Einstellung gilt die neueste Änderung', 'Voreinstellung: Lader ab 200 kW, bevorzugt 400 kW, max. 2 km neben der Strecke, schnellste Route ohne Einschränkungen', 'Fahrplan: „Nehmen“ bei Ausweichladern ersetzt jetzt den Stopp zuverlässig (auch wenn der neue Lader davor liegt), „Meiden“ sperrt den ganzen Standort, mehr Ausweichlader', 'Unterwegs: Tipp auf „Nächster Ladestopp“ zeigt alle Lader ± 20 km um den Stopp zum Tauschen', 'Weniger/mehr Verbrauch: wird still geprüft, Meldung nur bei echter Änderung und nicht wiederholt; „Übernehmen“ funktioniert', 'OBD: alter Ladestand (z. B. von vor dem Laden) wird nie mehr zum Planen genommen; nach dem Laden neu verbinden ohne Dauerschleife, Adapter wird bei fehlenden Werten neu gestartet; „OBD verbinden“ nimmt zuerst den bekannten Adapter ohne Geräteliste', 'Restliche deutsche Texte in der englischen Oberfläche übersetzt']],
   ['0.17.0', ['Live-Daten in „Unterwegs“ neu gestaltet: gleich breite, bündige Kacheln mit einheitlicher Schrift – Tempo, Akku (Ladestand, Leistung, Akku- und Kühlmitteltemperatur, OBD-Status), nächster Ladestopp, Uhrzeit/GPS', 'Eigene, große Auswahllisten und ein eigener Kalender im App-Design (Tag/Nacht) statt der winzigen Browser-Fenster – überall in der App, beim Abfahrtsfeld mit Uhrzeit', 'OBD im Stand: „keine Werte – Auto aus?“ statt hochzählender Sekunden']],
@@ -913,6 +914,7 @@ setInterval(() => { if (obd.connected && obd.age != null && obd.age > 10) obdChi
 // Internet-Status oben anzeigen
 import('./net.js').then(({ net }) => { const upd = () => $('#netChip').classList.toggle('hidden', net.online); net.addEventListener('change', upd); upd(); });
 $('#obdChip').onclick = () => obd.connected ? showView('settings', 'vehicle') : obd.connect(true);
+obd.addEventListener('status', e => { const m = $('#obdMsg'); if (m) m.textContent = e.detail.msg; });
 obd.addEventListener('status', e => obdChip(e.detail.level === 'ok' ? 'ok' : e.detail.level === 'bad' ? 'bad' : 'warn', e.detail.msg.length > 28 ? e.detail.msg.slice(0, 28) + '…' : e.detail.msg));
 obd.addEventListener('data', e => {
   const d = e.detail;

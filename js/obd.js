@@ -87,6 +87,16 @@ export class OBD extends EventTarget {
     }
   }
   async attach(dev) {
+    if (this.attaching) return false;
+    this.attaching = true;
+    try { return await this.attachInner(dev); } finally { this.attaching = false; }
+  }
+  async attachInner(dev) {
+    // Eine alte Abfrage-Schleife (vor dem Neuverbinden) muss sicher enden – liefen zwei Schleifen gleichzeitig,
+    // vermischten sich Befehle und Antworten und es kamen nie Werte („Verbunden“, aber keine Daten)
+    const gen = this.gen = (this.gen || 0) + 1;
+    this.stopLoop = true;
+    if (this.pending) { const p = this.pending; this.pending = null; p(null); }
     if (this.device !== dev) {
       this.device = dev;
       dev.addEventListener('gattserverdisconnected', () => this.onDisconnect());
@@ -113,7 +123,7 @@ export class OBD extends EventTarget {
       this.connected = true; this.stopLoop = false; this.connectedAt = Date.now(); this.gotData = false;
       this.status(T('Verbunden mit ', 'Connected to ') + (dev.name || 'Adapter') + T(' – warte auf Werte …', ' – waiting for values …'), 'warn');
       this.emit('connected', { name: dev.name });
-      this.loop();
+      this.loop(gen);
       return true;
     } catch (e) {
       this.status(T('OBD-Fehler: ', 'OBD error: ') + e.message, 'bad');
@@ -145,8 +155,9 @@ export class OBD extends EventTarget {
       if (this.pending) { const p = this.pending; this.pending = null; p(r); }
     }
   }
-  send(cmd, timeout = 2500) {
+  send(cmd, timeout = 2500, gen = null) {
     return new Promise(async resolve => {
+      if (gen != null && gen !== this.gen) return resolve(null);   // Befehl einer alten Schleife: nicht mehr senden
       const t = setTimeout(() => { this.pending = null; resolve(null); }, timeout);
       this.pending = r => { clearTimeout(t); resolve(r); };
       try {
@@ -160,15 +171,17 @@ export class OBD extends EventTarget {
     await this.send('ATZ', 5000);
     for (const c of ['ATE0', 'ATL0', 'ATS0', 'ATH1', 'ATM0', 'ATSP6', 'ATAT1', 'ATCAF1', 'ATFCSD300000', 'ATFCSM1']) await this.send(c);
   }
-  async select(name) {
+  async select(name, gen = null) {
     if (this.ecu === name) return;
     const [tx, rx] = ECU[name];
-    await this.send('ATSH' + tx); await this.send('ATCRA' + rx); await this.send('ATFCSH' + tx);
+    await this.send('ATSH' + tx, 2500, gen); await this.send('ATCRA' + rx, 2500, gen); await this.send('ATFCSH' + tx, 2500, gen);
+    if (gen != null && gen !== this.gen) return;
     this.ecu = name;
   }
-  async read(ecu, did) {
-    await this.select(ecu);
-    const r = await this.send(did, 2000);
+  async read(ecu, did, gen = null) {
+    await this.select(ecu, gen);
+    const r = await this.send(did, 2000, gen);
+    this.lastResp = r ? r.join(' ').slice(0, 40) : T('keine Antwort', 'no reply');   // für die Fehlersuche (Einstellungen → Fahrzeug)
     if (!r) return null;
     const clean = r.map(s => /^[0-9A-F]{3}[0-9A-F]/i.test(s) ? s.slice(3) : s).join('').replace(/\s/g, '').toUpperCase();
     const key = '62' + did.slice(2);
@@ -178,16 +191,16 @@ export class OBD extends EventTarget {
     for (let j = 0; j + 1 < hex.length && v.length < 16; j += 2) v.push(parseInt(hex.substr(j, 2), 16));
     return v.length ? v : null;
   }
-  async loop() {
+  async loop(gen = this.gen) {
     this.stopLoop = false;
     let lastT = performance.now(), empty = 0;
-    while (this.connected && !this.stopLoop) {
+    while (this.connected && !this.stopLoop && gen === this.gen) {
       const fresh = {};
       for (const [ecu, did, key, f, prio] of PIDS) {
         if (this.round % prio !== 0) continue;
-        const v = await this.read(ecu, did);
+        const v = await this.read(ecu, did, gen);
         if (v) { try { const x = f(v); if (Number.isFinite(x)) fresh[key] = x; } catch {} }
-        if (!this.connected) return;
+        if (!this.connected || gen !== this.gen) return;
       }
       this.round++;
       const now = performance.now(), dt = Math.min(now - lastT, 10000) / 3600000; lastT = now;   // nach Lücken nicht hochrechnen
@@ -199,7 +212,7 @@ export class OBD extends EventTarget {
       }
       // drei Runden ohne Antwort (Auto nach dem Laden neu gestartet, Adapter hängt): Adapter neu initialisieren
       if (!Object.keys(fresh).length) {
-        if (++empty >= 3) { empty = 0; this.ecu = null; this.status(T('Keine Werte – Adapter wird neu gestartet …', 'No values – restarting adapter …'), 'warn'); await this.send('ATWS', 3000); await this.init(); }
+        if (++empty >= 3) { empty = 0; this.ecu = null; this.status(T('Keine Werte – Adapter wird neu gestartet …', 'No values – restarting adapter …') + ' [' + (this.lastResp || '') + ']', 'warn'); console.warn('OBD leer:', this.lastResp); await this.send('ATWS', 3000); await this.init(); }
       } else empty = 0;
       if (Object.keys(fresh).length) {
         this.lastUpdate = Date.now();
