@@ -104,22 +104,30 @@ export class OBD extends EventTarget {
     this.status(T('Verbinde mit ', 'Connecting to ') + (dev.name || 'Adapter') + ' …');
     try {
       const server = await dev.gatt.connect();
-      let w = null, n = null;
-      for (const s of await server.getPrimaryServices()) {
-        for (const c of await s.getCharacteristics()) {
+      // Sende- und Empfangskanal immer aus DEMSELBEN Dienst nehmen (vLink-Dienst zuerst, dann 0x18F0 usw.)
+      // und prüfen, ob der Adapter antwortet – sonst den nächsten Dienst versuchen
+      const svcs = await server.getPrimaryServices();
+      const rank = sv => { const i = SERVICES.findIndex(x => typeof x === 'number' ? (sv.uuid || '').startsWith('0000' + x.toString(16).padStart(4, '0')) : sv.uuid === x); return i < 0 ? 99 : i; };
+      svcs.sort((a, b) => rank(a) - rank(b));
+      let ok = false, found = false;
+      for (const sv of svcs) {
+        let w = null, n = null;
+        for (const c of await sv.getCharacteristics().catch(() => [])) {
           const p = c.properties;
           if (!n && (p.notify || p.indicate)) n = c;
           if (!w && (p.write || p.writeWithoutResponse)) w = c;
         }
-        if (w && n) break;
+        if (!w || !n) continue;
+        found = true;
+        this.w = w; this.n = n; this.ecu = null; this.rx = ''; this.pending = null;
+        try { await n.startNotifications(); } catch { continue; }
+        if (!n._g6) { n.addEventListener('characteristicvaluechanged', e => this.onData(e)); n._g6 = true; }
+        if (await this.init()) { ok = true; break; }
       }
-      if (!w || !n) throw new Error(T('Adapter-Schnittstelle nicht gefunden', 'Adapter interface not found'));
-      this.w = w; this.n = n; this.ecu = null; this.rx = ''; this.pending = null;
+      if (!found) throw new Error(T('Adapter-Schnittstelle nicht gefunden', 'Adapter interface not found'));
+      if (!ok) throw new Error(T('Adapter antwortet nicht – bitte kurz abziehen und wieder einstecken', 'Adapter does not answer – please unplug it briefly and plug it back in'));
       // nach dem Neuverbinden alles sofort frisch lesen; alter Kilometerstand darf nicht als neuer gelten
       this.round = 0; delete this.data.odo;
-      await n.startNotifications();
-      if (!n._g6) { n.addEventListener('characteristicvaluechanged', e => this.onData(e)); n._g6 = true; }
-      await this.init();
       this.connected = true; this.stopLoop = false; this.connectedAt = Date.now(); this.gotData = false;
       this.status(T('Verbunden mit ', 'Connected to ') + (dev.name || 'Adapter') + T(' – warte auf Werte …', ' – waiting for values …'), 'warn');
       this.emit('connected', { name: dev.name });
@@ -167,9 +175,13 @@ export class OBD extends EventTarget {
       } catch { clearTimeout(t); this.pending = null; resolve(null); }
     });
   }
+  /** true, wenn der Adapter antwortet */
   async init() {
-    await this.send('ATZ', 5000);
+    let r = await this.send('ATZ', 5000);
+    if (!r) { this.rx = ''; r = await this.send('ATI', 2500); }   // manche Adapter schlucken das erste Kommando nach dem Verbinden
+    if (!r) return false;
     for (const c of ['ATE0', 'ATL0', 'ATS0', 'ATH1', 'ATM0', 'ATSP6', 'ATAT1', 'ATCAF1', 'ATFCSD300000', 'ATFCSM1']) await this.send(c);
+    return true;
   }
   async select(name, gen = null) {
     if (this.ecu === name) return;
@@ -212,10 +224,16 @@ export class OBD extends EventTarget {
       }
       // drei Runden ohne Antwort (Auto nach dem Laden neu gestartet, Adapter hängt): Adapter neu initialisieren
       if (!Object.keys(fresh).length) {
-        if (++empty >= 3) { empty = 0; this.ecu = null; this.status(T('Keine Werte – Adapter wird neu gestartet …', 'No values – restarting adapter …') + ' [' + (this.lastResp || '') + ']', 'warn'); console.warn('OBD leer:', this.lastResp); await this.send('ATWS', 3000); await this.init(); }
+        if (++empty >= 3 && this.lastResp === T('keine Antwort', 'no reply') && (this.restarts = (this.restarts || 0) + 1) >= 2) {
+          // Adapter antwortet gar nicht mehr: Bluetooth ganz neu aufbauen
+          this.restarts = 0; this.status(T('Adapter stumm – Bluetooth wird neu verbunden …', 'Adapter silent – reconnecting Bluetooth …'), 'warn');
+          this.connected = false; this.stopLoop = true; try { this.device.gatt?.disconnect(); } catch {}
+          setTimeout(() => this.reconnect(), 2000); return;
+        }
+        if (empty >= 3) { empty = 0; this.ecu = null; this.status(T('Keine Werte – Adapter wird neu gestartet …', 'No values – restarting adapter …') + ' [' + (this.lastResp || '') + ']', 'warn'); console.warn('OBD leer:', this.lastResp); await this.send('ATWS', 3000); await this.init(); }
       } else empty = 0;
       if (Object.keys(fresh).length) {
-        this.lastUpdate = Date.now();
+        this.lastUpdate = Date.now(); this.restarts = 0;
         if (!this.gotData) { this.gotData = true; this.status(T('Verbunden mit ', 'Connected to ') + (this.device?.name || 'Adapter'), 'ok'); }
         this.emit('data', { ...this.data });
       }
