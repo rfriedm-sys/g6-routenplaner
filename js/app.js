@@ -17,8 +17,9 @@ import { serverHealth, serverFetch, whoAmI, serverUrl } from './server.js';
 import { VOICES, speakNatural, voiceState } from './voice.js';
 import { applyLang } from './i18n.js';
 
-export const VERSION = '0.17.4';
+export const VERSION = '0.17.5';
 const NEWS = [
+  ['0.17.5', ['OBD: Nur noch ein Tab fragt den Adapter ab – ein zweiter offener Tab hat die Antworten abgefangen', 'OBD-Einstellungen werden nicht mehr zwischen den Geräten abgeglichen; „automatisch verbinden“ ist im Auto wieder an']],
   ['0.17.4', ['OBD: Sende- und Empfangskanal immer aus demselben Bluetooth-Dienst (vLink-Dienst zuerst); antwortet der Adapter nicht, wird der andere Dienst versucht. Bleibt der Adapter stumm, wird Bluetooth ganz neu verbunden']],
   ['0.17.3', ['OBD: Beim Neuverbinden konnten zwei Abfrage-Schleifen gleichzeitig laufen – Befehle und Antworten vermischten sich, es kamen keine Werte („verbunden, aber keine Daten“). Behoben; letzte Adapter-Antwort steht unter Einstellungen → Fahrzeug']],
   ['0.17.2', ['Fahrten gehen nicht mehr verloren: Was gefahren wurde, während die App zu oder das OBD getrennt war, wird beim nächsten Verbinden aus dem Kilometerstand ergänzt. Verbrauch = Akku-Differenz plus alles, was dazwischen geladen wurde – auch später von Hand eingetragene Ladungen zählen', 'Eine angefangene Fahrt wird nach längerer Pause nicht mehr verworfen, sondern abgeschlossen', 'Nach dem Neuverbinden liest der Adapter sofort alle Werte frisch']],

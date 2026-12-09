@@ -5,7 +5,7 @@
 import { S, save, sanitizeState, onChange } from './store.js';
 import { serverFetch, hasAccess } from './server.js';
 
-const SKIP = new Set(['access', 'fx', 'serverUrl', 'backupT', 'sync']);   // Code, Tageskurs, Serveradresse, Merker, alter Abgleich
+const SKIP = new Set(['access', 'fx', 'serverUrl', 'backupT', 'sync', 'obd']);   // obd: Adapter gehört zum Gerät (Auto), nicht abgleichen   // Code, Tageskurs, Serveradresse, Merker, alter Abgleich
 const DEBOUNCE = 8000, POLL = 2 * 60000;
 const enc = new TextEncoder(), dec = new TextDecoder();
 const hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');

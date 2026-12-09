@@ -145,6 +145,8 @@ export function sanitizeState(s = state) {
 
 export const CURRENCIES = ['EUR', 'RON'];
 try { sanitizeState(); } catch (e) { console.warn('sanitize', e); }
+// v0.17.5: OBD-Einstellung ist gerätebezogen; der Abgleich hatte „automatisch verbinden“ vom Mac ins Auto übernommen
+try { if (!localStorage.getItem('g6rp.m175') && state.obd) { state.obd.autoConnect = true; localStorage.setItem('g6rp.m175', '1'); localStorage.setItem(KEY, JSON.stringify(state)); } } catch {}
 // v0.17.1: neue Voreinstellungen einmalig übernehmen (Lader ab 200/400 kW, 2 km Umweg, schnellste Route ohne Einschränkungen)
 try {
   if (!localStorage.getItem('g6rp.m171')) {

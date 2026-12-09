@@ -31,6 +31,17 @@ export class OBD extends EventTarget {
     // Wachhund: kommen bei „verbunden“ 20 s keine Daten (Funkloch, App im Hintergrund), Verbindung neu aufbauen;
     // beim Zurückkehren in die App sofort prüfen
     setInterval(() => this.watchdog(), 5000);
+    // Nur EIN Fenster/Tab darf den Adapter abfragen. Laufen zwei (z. B. alter Tab im Auto-Browser), teilen sie sich
+    // dieselbe Bluetooth-Verbindung, die Antworten landen im falschen Tab – der Adapter blinkt, aber es kommen keine Werte.
+    try {
+      this.bc = new BroadcastChannel('g6rp-obd');
+      this.bc.onmessage = e => {
+        if (e.data === 'claim' && (this.connected || this.attaching)) {
+          this.gen = (this.gen || 0) + 1; this.stopLoop = true; this.connected = false; this.userOff = true;
+          this.status(T('OBD läuft in einem anderen Tab', 'OBD is running in another tab'), 'warn');
+        }
+      };
+    } catch {}
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') this.watchdog(true); });
   }
   watchdog(now = false) {
@@ -95,6 +106,7 @@ export class OBD extends EventTarget {
     // Eine alte Abfrage-Schleife (vor dem Neuverbinden) muss sicher enden – liefen zwei Schleifen gleichzeitig,
     // vermischten sich Befehle und Antworten und es kamen nie Werte („Verbunden“, aber keine Daten)
     const gen = this.gen = (this.gen || 0) + 1;
+    try { this.bc?.postMessage('claim'); } catch {}
     this.stopLoop = true;
     if (this.pending) { const p = this.pending; this.pending = null; p(null); }
     if (this.device !== dev) {
