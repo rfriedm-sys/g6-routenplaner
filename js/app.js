@@ -12,13 +12,14 @@ import { officialStatus } from './official.js';
 import { makeLink, checkImport } from './transfer.js';
 import { hasLive, liveAvail } from './ampwhere.js';
 import { startSync, push as syncPush, pull as syncPull, newSyncId, syncState } from './sync.js';
-import { startBackup, backupNow, restore as backupRestore, restoreIfFresh, backupState } from './backup.js';
+import { startBackup, backupNow, syncNow, restore as backupRestore, restoreIfFresh, backupState } from './backup.js';
 import { serverHealth, serverFetch, whoAmI, serverUrl } from './server.js';
 import { VOICES, speakNatural, voiceState } from './voice.js';
 import { applyLang } from './i18n.js';
 
-export const VERSION = '0.17.0';
+export const VERSION = '0.17.1';
 const NEWS = [
+  ['0.17.1', ['Geräte-Abgleich neu: Mac und Auto sind ein Klon – Einstellungen, Adressbuch, Vignetten, Fahrten und Ladebuch gleichen sich alle 2 Minuten still ab, ohne Meldungen. Je Einstellung gilt die neueste Änderung', 'Voreinstellung: Lader ab 200 kW, bevorzugt 400 kW, max. 2 km neben der Strecke, schnellste Route ohne Einschränkungen', 'Fahrplan: „Nehmen“ bei Ausweichladern ersetzt jetzt den Stopp zuverlässig (auch wenn der neue Lader davor liegt), „Meiden“ sperrt den ganzen Standort, mehr Ausweichlader', 'Unterwegs: Tipp auf „Nächster Ladestopp“ zeigt alle Lader ± 20 km um den Stopp zum Tauschen', 'Weniger/mehr Verbrauch: wird still geprüft, Meldung nur bei echter Änderung und nicht wiederholt; „Übernehmen“ funktioniert', 'OBD: alter Ladestand (z. B. von vor dem Laden) wird nie mehr zum Planen genommen; nach dem Laden neu verbinden ohne Dauerschleife, Adapter wird bei fehlenden Werten neu gestartet; „OBD verbinden“ nimmt zuerst den bekannten Adapter ohne Geräteliste', 'Restliche deutsche Texte in der englischen Oberfläche übersetzt']],
   ['0.17.0', ['Live-Daten in „Unterwegs“ neu gestaltet: gleich breite, bündige Kacheln mit einheitlicher Schrift – Tempo, Akku (Ladestand, Leistung, Akku- und Kühlmitteltemperatur, OBD-Status), nächster Ladestopp, Uhrzeit/GPS', 'Eigene, große Auswahllisten und ein eigener Kalender im App-Design (Tag/Nacht) statt der winzigen Browser-Fenster – überall in der App, beim Abfahrtsfeld mit Uhrzeit', 'OBD im Stand: „keine Werte – Auto aus?“ statt hochzählender Sekunden']],
   ['0.16.5', ['Zieleingabe schnell: Vorschläge erscheinen schrittweise – eigene Orte sofort, TomTom sobald da; die kostenlose OpenStreetMap-Suche (Photon) bremst nicht mehr (höchstens 3,5 s, bei Ausfall 5 min Pause)', 'Adresse beim Tippen auf die Karte bzw. „Hier“ ebenso abgesichert']],
   ['0.16.4', ['Ladebuch: ein Ladevorgang endet erst nach 90 s ohne Laden (oder beim Losfahren) – ein kurzer Aussetzer teilt ihn nicht mehr; zerstückelte Ladungen am selben Ort werden zusammengeführt', 'Ladebuch zeigt kWh im Akku und ungefähr an der Säule (mit Ladeverlusten)', 'Englische Oberfläche vervollständigt: Adressbuch, Mein Verbrauch, Fahrplan, Routenkarten, Navigation, Laden & Tarife, Konto, Problem melden, Hinweise des Planers', 'Abbiegekarte in der App-Sprache (nicht mehr in der Ansage-Sprache)']],
@@ -516,8 +517,11 @@ export function updateCarInfo() {
   const c = obd.connected ? { ...obd.data, t: obd.lastUpdate } : lastCar();
   if (!c || c.soc == null) { $('#carInfo').textContent = S.uiLang === 'en' ? 'No value from the car – tap “Connect OBD” at the top or enter it.' : 'Kein Wert vom Auto – oben „OBD verbinden“ tippen oder eintragen.'; return; }
   const ago = Math.round((Date.now() - c.t) / 60000);
-  $('#carInfo').innerHTML = `Vom Auto: <b>${fmtNum(c.soc)} %</b> (${ago < 1 ? 'gerade' : 'vor ' + ago + ' min'})` + (c.odo ? ` · ${c.odo.toLocaleString('de-DE')} km` : '') + (c.batTMax != null ? ` · Akku ${fmtNum(c.batTMax, 0)} °C` : '');
-  if ($('#inSoc')._auto !== false) $('#inSoc').value = Math.round(c.soc);
+  // Ein alter Wert (z. B. von vor dem Laden) wird nicht mehr automatisch eingetragen – sonst plant die App mit 61 % statt 76 %
+  const stale = ago >= 10;
+  $('#carInfo').innerHTML = `${tl('Vom Auto', 'From the car')}: <b>${fmtNum(c.soc)} %</b> (${ago < 1 ? tl('gerade', 'just now') : tl('vor ' + ago + ' min', ago + ' min ago')})` + (c.odo ? ` · ${c.odo.toLocaleString(S.uiLang === 'en' ? 'en-GB' : 'de-DE')} km` : '') + (c.batTMax != null ? ` · ${tl('Akku', 'battery')} ${fmtNum(c.batTMax, 0)} °C` : '') +
+    (stale ? `<br><b style="color:var(--warn,#e8b84f)">${tl('Wert ist alt – bitte aktuellen Akku eintragen oder OBD verbinden.', 'Value is old – please enter the current battery level or connect OBD.')}</b>` : '');
+  if ($('#inSoc')._auto !== false) $('#inSoc').value = stale ? '' : Math.round(c.soc);
 }
 $('#btnSocAuto').onclick = () => { $('#inSoc')._auto = true; updateCarInfo(); };
 $('#inSoc').oninput = () => { $('#inSoc')._auto = false; };
@@ -558,20 +562,20 @@ function drawMarkers() {
 function status(msg, cls = 'muted') { $('#planStatus').className = 'small mt ' + cls; $('#planStatus').innerHTML = msg; }
 
 export async function plan(opts = {}) {
-  if (!app.dest) return toast('Bitte ein Ziel wählen.');
+  if (!app.dest) return toast(tl('Bitte ein Ziel wählen.', 'Please choose a destination.'));
   $('#btnPlan').disabled = true;
   try {
     const t0 = performance.now();
-    status('Standort …');
+    status(tl('Standort …', 'Location …'));
     // Ampwhere-Daten schon jetzt im Hintergrund holen (sonst wartet die Ladersuche darauf)
     import('./ampwhere.js').then(A => A.ampPrefetch([app.start, app.gps, nav.gps, app.dest, ...app.vias])).catch(() => {});
     // frische Position aus der Navigation nehmen statt neu zu messen
     const fresh = nav.gps && Date.now() - (nav.gps.t || 0) < 120000 ? nav.gps : null;
     const start = app.start || fresh || (await quickPos()) || lastCar()?.pos;
-    if (!start) throw new Error('Kein Startpunkt (GPS aus?). Bitte Start eintragen.');
+    if (!start) throw new Error(tl('Kein Startpunkt (GPS aus?). Bitte Start eintragen.', 'No start point (GPS off?). Please enter a start.'));
     const locs = [start, ...app.vias.filter(Boolean), app.dest];
     const socIn = +$('#inSoc').value;
-    if (!socIn) throw new Error('Bitte Akku bei Start eintragen oder OBD verbinden.');
+    if (!socIn) throw new Error(tl('Bitte Akku bei Start eintragen oder OBD verbinden.', 'Please enter the battery level at start or connect OBD.'));
     app.startSoc = socIn;
     // Wetter läuft parallel zur Routenberechnung; bis es da ist, gilt der letzte Wert
     const weather = Promise.all([TT.temperatureAt(start), TT.temperatureAt(app.dest)]).then(([w1, w2]) => {
@@ -586,7 +590,7 @@ export async function plan(opts = {}) {
     const seq = app.planSeq = (app.planSeq || 0) + 1;
     let altP = null;
     if (!opts.keepRoutes) {
-      status('Route wird berechnet' + (TT.hasKey() ? ' (TomTom, mit Verkehr)' : ' (OpenStreetMap)') + ' …');
+      status(tl('Route wird berechnet', 'Calculating route') + (TT.hasKey() ? tl(' (TomTom, mit Verkehr)', ' (TomTom, with traffic)') : ' (OpenStreetMap)') + ' …');
       // Alternativen dauern bei TomTom auf langen Strecken bis zu 5× länger (2.400 km: 11 s statt 2 s).
       // Darum: Hauptroute allein holen und sofort planen, Alternativen parallel nachladen.
       if (ropt.alternatives && TT.hasKey()) altP = TT.route(locs, ropt).catch(() => null);
@@ -600,7 +604,7 @@ export async function plan(opts = {}) {
     app.lastOpt = { ...ropt, startSoc: socIn, departTime };
     Object.assign(TT.searchStats, { along: 0, near: 0, calls: 0, ocm: 0 });
     const idxs = opts.only != null ? [opts.only] : app.routes.map((_, i) => i);
-    status(`Ladestopps für ${idxs.length > 1 ? idxs.length + ' Routen' : 'die Route'} …`);
+    status(tl(`Ladestopps für ${idxs.length > 1 ? idxs.length + ' Routen' : 'die Route'} …`, `Charging stops for ${idxs.length > 1 ? idxs.length + ' routes' : 'the route'} …`));
     // alle Routen gleichzeitig planen; die erste fertige wird sofort angezeigt
     let shown = false;
     await Promise.all(idxs.map(async i => {
@@ -610,15 +614,18 @@ export async function plan(opts = {}) {
     if (opts.only == null) app.sel = bestIndex();
     const n = app.plans.reduce((a, p) => a + (p?.chargers?.length || 0), 0);
     const errs = [...new Set(app.plans.flatMap(p => p?.searchErrors || []))];
-    if (!n && errs.length) { status('Keine Ladestationen gefunden. TomTom meldet: ' + esc(errs.slice(0, 3).join(' / ')), 'bad'); renderAll(); return; }
+    if (!n && errs.length) { status(tl('Keine Ladestationen gefunden. TomTom meldet: ', 'No charging stations found. TomTom reports: ') + esc(errs.slice(0, 3).join(' / ')), 'bad'); renderAll(); return; }
     const secs = ((performance.now() - t0) / 1000).toFixed(1);
     if (altP) addAlternatives(altP, seq, locs, t0);
-    const more = altP ? ' · Alternativen werden noch gesucht …' : '';
-    if (app.plans.every(p => !p || p.noCharge)) { status(`Fertig in ${secs} s: Der Akku reicht bis zum Ziel, keine Ladestopps nötig · ${fmtNum(app.tempC, 0)} °C.${more}`); renderAll(); return; }
-    status(`Fertig in ${secs} s: ${n} Lader entlang der Strecken gefunden${TT.hasKey() ? ` (Streckensuche ${TT.searchStats.along}, Umkreissuche ${TT.searchStats.near}${TT.hasOCM() ? `, Open Charge Map ${TT.searchStats.ocm || 0}` : ''}, ${TT.searchStats.calls} Abfragen${errs.length ? ' · Fehler: ' + esc(errs[0]) : ''}), Belegung live von TomTom` : ' (OpenStreetMap, ohne Belegung)'}. Fahrzeiten ${TT.hasKey() ? 'inkl. aktuellem Verkehr' : 'ohne Verkehr'} · ${fmtNum(app.tempC, 0)} °C · Faktor ${fmtNum(factor, 2)}.${more}`);
+    const more = altP ? MORE() : '';
+    if (app.plans.every(p => !p || p.noCharge)) { status(tl(`Fertig in ${secs} s: Der Akku reicht bis zum Ziel, keine Ladestopps nötig · ${fmtNum(app.tempC, 0)} °C.`, `Done in ${secs} s: the battery reaches the destination, no charging stops needed · ${fmtNum(app.tempC, 0)} °C.`) + more); renderAll(); return; }
+    const st = TT.searchStats, en = S.uiLang === 'en';
+    status(en
+      ? `Done in ${secs} s: ${n} chargers found along the routes${TT.hasKey() ? ` (route search ${st.along}, area search ${st.near}${TT.hasOCM() ? `, Open Charge Map ${st.ocm || 0}` : ''}, ${st.calls} requests${errs.length ? ' · error: ' + esc(errs[0]) : ''}), live availability from TomTom` : ' (OpenStreetMap, no availability)'}. Driving times ${TT.hasKey() ? 'incl. current traffic' : 'without traffic'} · ${fmtNum(app.tempC, 0)} °C · factor ${fmtNum(factor, 2)}.${more}`
+      : `Fertig in ${secs} s: ${n} Lader entlang der Strecken gefunden${TT.hasKey() ? ` (Streckensuche ${st.along}, Umkreissuche ${st.near}${TT.hasOCM() ? `, Open Charge Map ${st.ocm || 0}` : ''}, ${st.calls} Abfragen${errs.length ? ' · Fehler: ' + esc(errs[0]) : ''}), Belegung live von TomTom` : ' (OpenStreetMap, ohne Belegung)'}. Fahrzeiten ${TT.hasKey() ? 'inkl. aktuellem Verkehr' : 'ohne Verkehr'} · ${fmtNum(app.tempC, 0)} °C · Faktor ${fmtNum(factor, 2)}.${more}`);
     renderAll();
   } catch (e) {
-    console.error(e); status('Fehler: ' + esc(e.message), 'bad');
+    console.error(e); status(tl('Fehler: ', 'Error: ') + esc(e.message), 'bad');
   } finally { $('#btnPlan').disabled = false; }
 }
 // Alternativrouten nachträglich dazunehmen (nur wenn inzwischen nicht neu geplant wurde)
@@ -633,9 +640,10 @@ async function addAlternatives(altP, seq, locs, t0) {
     app.routes.push(r); app.fixed.push([]); app.plans.push(plan);
     renderAll();
   }));
-  if (seq === app.planSeq) setStatusMore(` · ${app.routes.length - 1} Alternative${app.routes.length === 2 ? '' : 'n'} nach ${((performance.now() - t0) / 1000).toFixed(1)} s`);
+  if (seq === app.planSeq) { const k = app.routes.length - 1, t = ((performance.now() - t0) / 1000).toFixed(1); setStatusMore(tl(` · ${k} Alternative${k === 1 ? '' : 'n'} nach ${t} s`, ` · ${k} alternative${k === 1 ? '' : 's'} after ${t} s`)); }
 }
-function setStatusMore(txt) { const el = $('#planStatus'); el.innerHTML = el.innerHTML.replace(/ · Alternativen werden noch gesucht …/, txt); }
+const MORE = () => tl(' · Alternativen werden noch gesucht …', ' · still looking for alternatives …');
+function setStatusMore(txt) { const el = $('#planStatus'); el.innerHTML = el.innerHTML.replace(MORE(), txt); }
 function bestIndex() { let b = 0; app.plans.forEach((p, i) => { if (p && (!app.plans[b] || p.totalSec < app.plans[b].totalSec)) b = i; }); return b; }
 
 $('#btnNavStart').onclick = () => { nav.start(); showView('nav'); };
@@ -707,10 +715,10 @@ function renderMap() {
 function chargerPopup(c, p, stopIdx) {
   const div = document.createElement('div');
   const a = c.avail;
-  div.innerHTML = `<b>${esc(c.name)}</b><br><span style="color:#666">${esc(c.address)}</span><br>${esc(c.prov.name)} · ${Math.round(c.maxKW)} kW · km ${fmtNum(c.offM / 1000, 0)}${c.detourM ? ' · Umweg ' + fmtNum(c.detourM / 1000) + ' km' : ''}` +
-    (a?.known ? `<br><b style="color:${a.avail ? '#1a8a4a' : '#c33'}">${a.avail} von ${a.total} frei</b>` : '') +
+  div.innerHTML = `<b>${esc(c.name)}</b><br><span style="color:#666">${esc(c.address)}</span><br>${esc(c.prov.name)} · ${Math.round(c.maxKW)} kW · km ${fmtNum(c.offM / 1000, 0)}${c.detourM ? tl(' · Umweg ', ' · detour ') + fmtNum(c.detourM / 1000) + ' km' : ''}` +
+    (a?.known ? `<br><b style="color:${a.avail ? '#1a8a4a' : '#c33'}">${tl(`${a.avail} von ${a.total} frei`, `${a.avail} of ${a.total} free`)}</b>` : '') +
     (() => { const pr = priceFor(c); return pr.price ? `<br>${fmtNum(pr.price, 2)} ${pr.cur}/kWh${pr.text && pr.perSession != null ? ' ' + esc(pr.text) : ''} <span style="color:#888">(${esc(pr.src)})</span>` : ''; })() +
-    `<div class="popBtns">${stopIdx == null ? '<button data-a="use">Als Ladestopp nehmen</button>' : '<button data-a="avoid">Diesen Stopp meiden</button>'}<button data-a="g">Google Maps</button></div>`;
+    `<div class="popBtns">${stopIdx == null ? `<button data-a="use">${tl('Als Ladestopp nehmen', 'Use as charging stop')}</button>` : `<button data-a="avoid">${tl('Diesen Stopp meiden', 'Avoid this stop')}</button>`}<button data-a="g">Google Maps</button></div>`;
   div.onclick = e => {
     const act = e.target.dataset.a; if (!act) return;
     if (act === 'g') window.open(gmaps(c), '_blank');
@@ -721,15 +729,23 @@ function chargerPopup(c, p, stopIdx) {
   return div;
 }
 // Stopp tauschen: alle Stopps vor dem neuen Lader bleiben, ab da wird neu geplant
-export async function useCharger(c) {
+// Der gewählte Lader ERSETZT einen Stopp: den, zu dem er als Ausweichlader angeboten wurde (i), sonst den nächstgelegenen.
+// (Früher blieben alle Stopps davor stehen – lag der alte Stopp davor, wurde der neue gar nicht übernommen.)
+export async function useCharger(c, i) {
+  if (!c) return toast(tl('Lader nicht gefunden – bitte neu berechnen', 'Charger not found – please recalculate'));
   const p = app.plans[app.sel];
-  const keep = p.stops.filter(s => s.c.offM < c.offM).map(s => ({ id: s.c.id, target: s.target }));
+  if (i == null || !p.stops[i]) i = p.stops.length ? p.stops.reduce((b, s, k) => Math.abs(s.c.offM - c.offM) < Math.abs(p.stops[b].c.offM - c.offM) ? k : b, 0) : 0;
+  const keep = p.stops.slice(0, i).filter(s => s.c.offM < c.offM).map(s => ({ id: s.c.id, target: s.target }));
   app.fixed[app.sel] = [...keep, { id: c.id }];
+  status(tl(`${c.name} wird eingeplant …`, `Planning with ${c.name} …`));
   await plan({ keepRoutes: true, only: app.sel, reuse: true });
 }
+// Meiden: alle Einträge am selben Standort sperren (viele Stationen kommen doppelt aus Ampwhere und Open Charge Map)
+const sameSite = (a, b) => TT.dist(a, b) < 200;
 async function avoidStop(i) {
-  const p = app.plans[app.sel];
-  app.avoid.add(p.stops[i].c.id);
+  const p = app.plans[app.sel], c0 = p.stops[i].c;
+  for (const c of p.chargers || []) if (c.id === c0.id || sameSite(c, c0)) app.avoid.add(c.id);
+  app.avoid.add(c0.id);
   app.fixed[app.sel] = p.stops.slice(0, i).map(s => ({ id: s.c.id, target: s.target }));
   await plan({ keepRoutes: true, only: app.sel, reuse: true });
 }
@@ -754,17 +770,17 @@ function renderChart() {
 }
 
 export function slotsHTML(a) {
-  if (!a) return '<div class="small muted">Belegung: keine Live-Daten für diese Station</div>';
-  if (!a.known) return '<div class="small muted">Belegung: Betreiber meldet keinen Status</div>';
+  if (!a) return `<div class="small muted">${tl('Belegung: keine Live-Daten für diese Station', 'Availability: no live data for this station')}</div>`;
+  if (!a.known) return `<div class="small muted">${tl('Belegung: Betreiber meldet keinen Status', 'Availability: operator reports no status')}</div>`;
   const slots = [];
-  for (const q of a.per.length ? a.per : [{ kw: '', avail: a.avail, occ: a.occ, oos: a.oos, unk: a.unk }]) {
-    for (let i = 0; i < q.avail; i++) slots.push(`<span class="slot">frei${q.kw ? ' ' + Math.round(q.kw) : ''}</span>`);
-    for (let i = 0; i < q.occ; i++) slots.push(`<span class="slot occ">belegt</span>`);
-    for (let i = 0; i < q.oos; i++) slots.push(`<span class="slot oos">gestört</span>`);
+  for (const q of a.per?.length ? a.per : [{ kw: '', avail: a.avail || 0, occ: a.occ || 0, oos: a.oos || 0, unk: a.unk || 0 }]) {
+    for (let i = 0; i < q.avail; i++) slots.push(`<span class="slot">${tl('frei', 'free')}${q.kw ? ' ' + Math.round(q.kw) : ''}</span>`);
+    for (let i = 0; i < q.occ; i++) slots.push(`<span class="slot occ">${tl('belegt', 'busy')}</span>`);
+    for (let i = 0; i < q.oos; i++) slots.push(`<span class="slot oos">${tl('gestört', 'faulty')}</span>`);
     for (let i = 0; i < q.unk; i++) slots.push(`<span class="slot unk">?</span>`);
   }
   const col = a.avail >= S.plan.minFree ? 'ok' : a.avail ? 'warn' : 'bad';
-  return `<div class="${col}"><b>Jetzt ${a.avail} von ${a.total} Ladepunkten frei</b>${a.oos ? ` · ${a.oos} gestört` : ''}</div><div class="slots">${slots.join('')}</div><div class="small muted">Quelle: ${a.src || 'TomTom'} · abgerufen ${fmtTime(a.at)}</div>`;
+  return `<div class="${col}"><b>${tl(`Jetzt ${a.avail} von ${a.total} Ladepunkten frei`, `Now ${a.avail} of ${a.total} charge points free`)}</b>${a.oos ? ` · ${a.oos} ${tl('gestört', 'faulty')}` : ''}</div><div class="slots">${slots.join('')}</div><div class="small muted">${tl('Quelle', 'Source')}: ${a.src || 'TomTom'} · ${tl('abgerufen', 'fetched')} ${fmtTime(a.at)}</div>`;
 }
 function preheatHint(s) {
   const bat = lastCar()?.batTMax;
@@ -847,7 +863,7 @@ function renderSchedule() {
       <div class="amen small" id="am${i}"></div>
       ${s.eta && Date.now() < s.eta - 10 * 60000 ? `<div class="small muted">${tl(`Momentaufnahme – bis zur Ankunft um ${fmtTime(s.eta)} kann sich das ändern.`, `Snapshot – this may change by your arrival at ${fmtTime(s.eta)}.`)}</div>` : ''}
       <div class="acts"><button class="btn" data-refresh="${i}">${tl('Aktualisieren', 'Refresh')}</button><button class="btn" data-alts="${i}">${tl('Ausweichlader', 'Alternatives')} (${s.alts.length})</button><a class="btn" target="_blank" href="${gmaps(c)}">Google Maps</a><button class="btn" data-avoid="${i}">${tl('Diesen Stopp meiden', 'Avoid this stop')}</button></div>
-      <div class="alts hidden" id="alts${i}">${s.alts.map(a => `<div class="alt"><div><b>${esc(a.name)}</b><div class="small muted">${esc(a.prov.name)} · ${Math.round(a.maxKW)} kW · km ${fmtNum(a.offM / 1000, 0)}${a.detourM ? tl(' · Umweg ', ' · detour ') + fmtNum(a.detourM / 1000) + ' km' : ''}${a.avail?.known ? ` · <span class="${a.avail.avail ? 'ok' : 'bad'}">${a.avail.avail}/${a.avail.total} ${tl('frei', 'free')}</span>` : ''}</div></div><button class="btn" data-use="${a.id}">${tl('Nehmen', 'Use')}</button></div>`).join('') || `<div class="small muted">${tl('Keine anderen Lader in Reichweite.', 'No other chargers in range.')}</div>`}</div>
+      <div class="alts hidden" id="alts${i}">${s.alts.map(a => `<div class="alt"><div><b>${esc(a.name)}</b><div class="small muted">${esc(a.prov.name)} · ${Math.round(a.maxKW)} kW · km ${fmtNum(a.offM / 1000, 0)}${a.detourM ? tl(' · Umweg ', ' · detour ') + fmtNum(a.detourM / 1000) + ' km' : ''}<span data-av="${esc(String(a.id))}">${a.avail?.known ? ` · <span class="${a.avail.avail ? 'ok' : 'bad'}">${a.avail.avail}/${a.avail.total} ${tl('frei', 'free')}</span>` : ''}</span></div></div><button class="btn" data-use="${esc(String(a.id))}">${tl('Nehmen', 'Use')}</button></div>`).join('') || `<div class="small muted">${tl('Keine anderen Lader in Reichweite.', 'No other chargers in range.')}</div>`}</div>
     </div></div>`;
   });
   html += `<div class="stop"><div class="t">${fmtTime(p.arrival)}</div><div><h3>🏁 ${esc(app.dest.name)}</h3><div class="small muted">${p.feasible ? tl('Ankunft mit ', 'Arrival with ') + Math.round(p.arriveSoc) + ' %' : tl('Mit diesem Plan nicht erreichbar', 'Not reachable with this plan')}</div></div></div>`;
@@ -867,14 +883,18 @@ function renderSchedule() {
   box.querySelectorAll('[data-alts]').forEach(el => el.onclick = async () => {
     const i = +el.dataset.alts, box2 = $('#alts' + i); box2.classList.toggle('hidden');
     // Belegung der Ausweichlader nachladen
-    const s = p.stops[i]; let changed = false;
-    await Promise.allSettled(s.alts.filter(a => hasLive(a) && !a.avail).map(async a => { a.avail = await liveAvail(a); changed = true; }));
-    if (changed && !box2.classList.contains('hidden')) { renderSchedule(); $('#alts' + i).classList.remove('hidden'); }
+    // nur die Belegungs-Angaben auffrischen, nicht die ganze Liste neu zeichnen – sonst geht ein Tipp auf „Nehmen“ ins Leere
+    const s = p.stops[i];
+    await Promise.allSettled(s.alts.slice(0, 10).filter(a => hasLive(a) && !a.avail).map(async a => {
+      a.avail = await liveAvail(a);
+      const el2 = box2.querySelector(`[data-av="${CSS.escape(String(a.id))}"]`);
+      if (el2 && a.avail?.known) el2.innerHTML = ` · <span class="${a.avail.avail ? 'ok' : 'bad'}">${a.avail.avail}/${a.avail.total} ${tl('frei', 'free')}</span>`;
+    }));
   });
-  box.querySelectorAll('[data-use]').forEach(el => el.onclick = () => useCharger(p.chargers.find(c => c.id === el.dataset.use)));
+  box.querySelectorAll('[data-use]').forEach(el => el.onclick = () => { const i = +el.closest('.alts')?.id.replace('alts', ''); useCharger(p.chargers.find(c => c.id === el.dataset.use) || p.stops[i]?.alts.find(c => c.id === el.dataset.use), Number.isFinite(i) ? i : null); });
   box.querySelectorAll('[data-refresh]').forEach(el => el.onclick = async () => {
     const s = p.stops[+el.dataset.refresh];
-    if (!hasLive(s.c)) return toast('Für diese Station gibt es keine Live-Belegung.');
+    if (!hasLive(s.c)) return toast(tl('Für diese Station gibt es keine Live-Belegung.', 'No live availability for this station.'));
     try { s.c.avail = await liveAvail(s.c, 0); $('#av' + el.dataset.refresh).innerHTML = slotsHTML(s.c.avail); } catch (e) { toast(e.message); }
   });
 }
@@ -922,7 +942,7 @@ async function activateAccess(code, quiet) {
     S.access = { code, name: me.name, admin: !!me.admin, state: '' }; save();
     if (!quiet) toast((S.uiLang === 'en' ? 'Access activated: ' : 'Zugang aktiviert: ') + me.name);
     ampRefresh(false); renderAccess();
-    if (await restoreIfFresh()) afterRestore(); else backupNow().catch(() => {});
+    if (await restoreIfFresh()) afterRestore(); else syncNow().then(ch => ch.length && onSynced(ch)).catch(() => {});
     return true;
   } catch (e) { toast(e.code === 'blocked' ? 'Dieser Zugang ist gesperrt.' : 'Zugangscode ungültig: ' + e.message); return false; }
 }
@@ -987,14 +1007,14 @@ function renderBackup() {
   const el = $('#backupStatus'); if (!el) return;
   const t = backupState.at || S.backupT;
   el.innerHTML = !S.access?.code ? `<b class="warn">${tl('Aus – erst Zugangscode eingeben', 'Off – enter your access code first')}</b>`
-    : `<b class="${backupState.status.startsWith('Fehler') || backupState.status.includes('fehlgeschlagen') ? 'bad' : 'ok'}">${backupState.status && !backupState.status.startsWith('gesichert') ? esc(backupState.status) : tl('Aktiv', 'On')}</b> · ${t ? tl('zuletzt gesichert ', 'last backup ') + new Date(t).toLocaleString(S.uiLang === 'en' ? 'en-GB' : 'de-DE', { dateStyle: 'short', timeStyle: 'short' }) : tl('noch keine Sicherung', 'no backup yet')}`;
+    : `<b class="${/^Fehler|fehlgeschlagen/.test(backupState.status || '') ? 'bad' : 'ok'}">${/^Fehler|fehlgeschlagen/.test(backupState.status || '') ? esc(backupState.status).replace(/^Fehler:/, tl('Fehler:', 'Error:')) : tl('Abgleich aktiv', 'Sync on')}</b> · ${t ? tl('zuletzt abgeglichen ', 'last synced ') + new Date(t).toLocaleString(S.uiLang === 'en' ? 'en-GB' : 'de-DE', { dateStyle: 'short', timeStyle: 'short' }) : tl('noch nicht abgeglichen', 'not synced yet')}`;
   $('#myLinkRow').classList.toggle('hidden', !S.access?.code);
 }
-$('#btnBackupNow').onclick = async () => { try { await backupNow(true); toast(tl('Gesichert', 'Backed up')); } catch (e) { toast(e.message); } renderBackup(); };
+$('#btnBackupNow').onclick = async () => { try { const ch = await syncNow(); if (ch.length) onSynced(ch); toast(tl('Abgeglichen', 'Synced')); } catch (e) { toast(e.message); } renderBackup(); };
 $('#btnBackupRestore').onclick = async e => {
   const b = e.currentTarget;
-  if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = tl('Wirklich? Ersetzt die Daten hier', 'Sure? Replaces data here'); b.classList.add('end'); setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = tl('Aus Sicherung wiederherstellen', 'Restore from backup'); b.classList.remove('end'); } }, 4000); return; }
-  try { if (await backupRestore()) afterRestore(); else toast(tl('Noch keine Sicherung vorhanden', 'No backup yet')); } catch (er) { toast(er.message); }
+  if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = tl('Wirklich? Einstellungen hier werden ersetzt', 'Sure? Settings here will be replaced'); b.classList.add('end'); setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = tl('Stand vom Server übernehmen', 'Take state from server'); b.classList.remove('end'); } }, 4000); return; }
+  try { await backupRestore(); afterRestore(); } catch (er) { toast(er.message); }
 };
 $('#btnMyLink').onclick = async () => { const l = inviteLink(S.access.code); try { await navigator.clipboard.writeText(l); toast(tl('Persönlicher Link kopiert – gut aufbewahren (z. B. Lesezeichen, Passwort-Manager)', 'Personal link copied – keep it safe (bookmark, password manager)'), 6000); } catch { prompt('Link', l); } };
 function renderSync() {
@@ -1238,28 +1258,33 @@ setTimeout(async () => {
       rp.plan.cum = P.cumulative(rp.plan.rt, rp.lastOpt?.tempC ?? app.tempC ?? 15, rp.plan.factor ?? 1);
       app.routes = [rp.plan.rt]; app.plans = [rp.plan]; app.fixed = [[]]; app.sel = 0; app.avoid = new Set();
       app.startSoc = rp.startSoc ?? r.soc; if (rp.lastOpt) app.lastOpt = rp.lastOpt;
-      if (!$('#inSoc').value) $('#inSoc').value = Math.round(obd.data.soc ?? r.soc ?? 0) || '';
+      if (!$('#inSoc').value) $('#inSoc').value = Math.round(obd.freshSoc ?? r.soc ?? 0) || '';
       try { renderAll(); } catch (e) { console.warn(e); }
       await nav.start(); showView('nav');
       toast(tl('Navigation fortgesetzt (gespeicherte Route)', 'Navigation resumed (saved route)'));
       return;
     } catch (e) { console.error(e); }
   }
-  for (let i = 0; i < 16 && obd.data.soc == null; i++) await new Promise(res => setTimeout(res, 500));   // kurz auf OBD warten
-  if (!$('#inSoc').value) $('#inSoc').value = Math.round(obd.data.soc ?? r.soc ?? 0) || '';
+  for (let i = 0; i < 16 && obd.freshSoc == null; i++) await new Promise(res => setTimeout(res, 500));   // kurz auf OBD warten
+  if (!$('#inSoc').value) $('#inSoc').value = Math.round(obd.freshSoc ?? r.soc ?? 0) || '';
   try { app.vias = (r.vias || []).filter(Boolean); await app.quickGo({ ...r.dest, vias: app.vias }); } catch (e) { toast(e.message); }
 }, 2500);
-startSync(() => { setUiLang(S.uiLang || 'de'); renderProvChips(); fillLists(); keyHint(); toast('Einstellungen vom anderen Gerät übernommen'); });
-// Sicherung: nach gelöschtem Speicher automatisch zurückholen (neu laden, damit alle Ansichten den Stand zeigen)
+// Abgleich zwischen den Geräten (der frühere Geräte-Abgleich ist darin aufgegangen)
 const afterRestore = () => { try { sessionStorage.setItem('g6rp.restored', '1'); } catch {} location.reload(); };
-startBackup(c => {
-  if (c === 'restored') afterRestore();
-  else if (c === 'conflict') toast(tl('Auf einem anderen Gerät wurde inzwischen auch geändert. Unter Einstellungen → Konto & Geräte wählen: „Aus Sicherung wiederherstellen“ (Stand des anderen Geräts) oder „Jetzt sichern“ (Stand von hier).', 'Data was also changed on another device. In Settings → Account & devices choose “Restore from backup” (other device) or “Back up now” (this device).'), 12000);
-}, () => !nav.active);
+// Anzeige nach übernommenen Änderungen auffrischen – ohne Neuladen, auch während der Navigation
+function onSynced(ch) {
+  try {
+    if (ch.includes('uiLang')) setUiLang(S.uiLang || 'de');
+    renderProvChips(); fillLists(); keyHint(); renderSettings(); renderVignettes();
+    if ($('#view-stats').classList.contains('on')) stats.render();
+    if (ch.includes('theme')) applyUiTheme();
+  } catch (e) { console.warn(e); }
+}
+startBackup(onSynced);
 // Kartenbibliothek für „Unterwegs“ schon im Hintergrund laden – dann startet die Navigation ohne Wartezeit
 setTimeout(() => { if (S.navMap === 'gl' && S.tomtomKey) import('./navmap.js').then(m => m.loadMapLibre()).catch(() => {}); }, 2500);
 try { if (sessionStorage.getItem('g6rp.restored')) { sessionStorage.removeItem('g6rp.restored'); setTimeout(() => toast(tl('Deine Daten wurden aus der Sicherung übernommen (neuester Stand).', 'Your data was loaded from the backup (latest version).'), 6000), 800); } } catch {}
-checkImport((msg, ok) => { toast(msg); if (ok) { syncPull().catch(() => {}); renderProvChips(); fillLists(); keyHint(); renderSettings(); $('#ver').textContent = 'v' + VERSION + (S.navMap !== 'gl' ? ' · flache Karte' : ''); } });
+checkImport((msg, ok) => { toast(msg); if (ok) { syncNow().catch(() => {}); renderProvChips(); fillLists(); keyHint(); renderSettings(); $('#ver').textContent = 'v' + VERSION + (S.navMap !== 'gl' ? ' · flache Karte' : ''); } });
 window.addEventListener('hashchange', () => checkImport((msg, ok) => { toast(msg); if (ok) location.reload(); }));
 gpsOnce().then(drawMarkers);
 // OBD: bekannten Adapter still verbinden – 2 Minuten lang alle 15 s (Adapter wacht erst mit der Zündung auf)

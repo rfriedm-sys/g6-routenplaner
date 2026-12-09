@@ -46,8 +46,8 @@ export const DEFAULTS = {
   },
   useFactor: true,
   plan: {
-    destSoc: 10, reserve: 10, maxSpeed: 130, routeType: 'fastest', avoidTolls: false,
-    minKW: 150, prefKW: 250, maxDetourKm: 10, minFree: 1, chargeTo: 80, onlyFavs: false,
+    destSoc: 10, reserve: 10, maxSpeed: 130, routeType: 'fastest', avoidTolls: false, avoidMotorways: false, avoidFerries: false,
+    minKW: 200, prefKW: 400, maxDetourKm: 2, minFree: 1, chargeTo: 80, onlyFavs: false,
   },
   providers: Object.fromEntries(PROVIDERS.map(p => [p.id, { on: true, fav: p.fav, price: p.price, cur: p.cur, block: p.block, from: p.from }])),
   homePrice: 0.30, homeCur: 'EUR', lossPct: 6,
@@ -145,6 +145,14 @@ export function sanitizeState(s = state) {
 
 export const CURRENCIES = ['EUR', 'RON'];
 try { sanitizeState(); } catch (e) { console.warn('sanitize', e); }
+// v0.17.1: neue Voreinstellungen einmalig übernehmen (Lader ab 200/400 kW, 2 km Umweg, schnellste Route ohne Einschränkungen)
+try {
+  if (!localStorage.getItem('g6rp.m171')) {
+    Object.assign(state.plan, { minKW: 200, prefKW: 400, maxDetourKm: 2, routeType: 'fastest', avoidTolls: false, avoidMotorways: false, avoidFerries: false });
+    localStorage.setItem('g6rp.m171', '1');
+    try { localStorage.setItem(KEY, JSON.stringify(state)); } catch {}
+  }
+} catch {}
 export function toEUR(x, cur) { return cur === 'RON' ? x / (state.fx.RON || 4.97) : x; }
 export function toDisplay(x, cur) { const e = toEUR(x, cur); return state.currency === 'RON' ? e * (state.fx.RON || 4.97) : e; }
 export function money(x, cur = state.currency) {

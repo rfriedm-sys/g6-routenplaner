@@ -1,11 +1,12 @@
-// Automatische Sicherung aller Daten (Einstellungen, Adressbuch, Vignetten, Ladebuch, Fahrten, Abgleich-Kennung)
-// auf dem eigenen Server – Ende-zu-Ende verschlüsselt mit einem Schlüssel aus dem Zugangscode.
-// Wird der Browser-Speicher gelöscht, genügt der Zugangscode (oder der persönliche Link): die App holt alles zurück.
+// Abgleich und Sicherung: alle Geräte mit demselben Zugangscode sind ein Klon.
+// Der gemeinsame Stand liegt verschlüsselt auf dem eigenen Server (Schlüssel aus dem Zugangscode – der Server kann nichts lesen).
+// Pro Einstellung gilt die neueste Änderung, egal auf welchem Gerät. Fahrten, Ladebuch und Stationspreise werden vereinigt.
+// Keine Rückfragen, keine Konflikte. Wird der Browser-Speicher gelöscht, holt der Zugangscode (persönlicher Link) alles zurück.
 import { S, save, sanitizeState, onChange } from './store.js';
 import { serverFetch, hasAccess } from './server.js';
 
-const SKIP = new Set(['access', 'fx', 'serverUrl', 'backupT']);   // der Code selbst, Tageskurs, Serveradresse, Merker
-const MIN_GAP = 3 * 60000, DEBOUNCE = 20000;
+const SKIP = new Set(['access', 'fx', 'serverUrl', 'backupT', 'sync']);   // Code, Tageskurs, Serveradresse, Merker, alter Abgleich
+const DEBOUNCE = 8000, POLL = 2 * 60000;
 const enc = new TextEncoder(), dec = new TextDecoder();
 const hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
 const b64 = b => { let s = ''; const a = new Uint8Array(b); for (let i = 0; i < a.length; i += 0x8000) s += String.fromCharCode(...a.subarray(i, i + 0x8000)); return btoa(s); };
@@ -13,11 +14,27 @@ const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 const sha = s => crypto.subtle.digest('SHA-256', enc.encode(s));
 
 export const backupState = { status: '', at: 0 };
-let cache = null, lastSent = '', lastAt = 0, timer = null, applying = false;
-// Zeitpunkt der letzten eigenen Änderung auf diesem Gerät (getrennt gespeichert, damit es keine Änderungsschleife gibt)
-const CH = 'g6rp.changedAt';
-const changedAt = () => { try { return +localStorage.getItem(CH) || 0; } catch { return 0; } };
-const setChanged = t => { try { localStorage.setItem(CH, String(t)); } catch {} };
+let cache = null, timer = null, applying = false, busy = null;
+const hooks = {};
+
+// ---- Zeitstempel pro Einstellung (lokal) ----
+// keyT: wann jede Einstellung hier zuletzt geändert wurde; keyH: Prüfsumme ihres Werts, um Änderungen zu erkennen
+const LS = { t: 'g6rp.keyT', h: 'g6rp.keyH' };
+const load = k => { try { return JSON.parse(localStorage.getItem(k) || '{}'); } catch { return {}; } };
+const store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+const hash = s => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36) + '.' + s.length; };
+const keys = () => Object.keys(S).filter(k => !SKIP.has(k) && S[k] !== undefined);
+/** Welche Einstellungen haben sich seit dem letzten Blick geändert? → Zeitstempel setzen. */
+function markChanges(now = Date.now()) {
+  const kt = load(LS.t), kh = load(LS.h), init = !!kh.__init;
+  // erster Lauf nach dem Update: Startwert = letzte Änderung auf diesem Gerät (aus der früheren Sicherung)
+  let first = 0; if (!init) { try { first = +localStorage.getItem('g6rp.changedAt') || S.backupT || 0; } catch {} }
+  for (const k of keys()) {
+    const h = hash(JSON.stringify(S[k]));
+    if (kh[k] !== h) { kh[k] = h; kt[k] = init ? now : (kt[k] || first); }
+  }
+  kh.__init = 1; store(LS.t, kt); store(LS.h, kh);
+}
 
 async function slot() {
   const code = S.access?.code; if (!code) return null;
@@ -26,33 +43,6 @@ async function slot() {
   const k = await crypto.subtle.importKey('raw', await sha('g6-bkenc:' + code), 'AES-GCM', false, ['encrypt', 'decrypt']);
   return cache = { code, name, k };
 }
-function snapshot() {
-  const d = {};
-  for (const [k, v] of Object.entries(S)) if (!SKIP.has(k) && v !== undefined) d[k] = v;
-  let s = JSON.stringify(d);
-  // Obergrenze des Servers (300 kB): notfalls die ältesten Fahrten weglassen – Einstellungen gehen immer mit
-  while (s.length > 270000 && d.trips?.length > 20) { d.trips = d.trips.slice(Math.ceil(d.trips.length / 4)); s = JSON.stringify(d); }
-  return s;
-}
-/** Sieht der Speicher frisch aus (gelöscht / neues Gerät)? Dann lohnt das Zurückholen. */
-const looksFresh = () => !S.backupT && !(S.favorites?.length) && !(S.trips?.length) && !(S.charges?.length) && !Object.keys(S.vignettes || {}).length;
-
-export async function backupNow(force = false, keepalive = false) {
-  if (!hasAccess()) { backupState.status = 'kein Zugangscode'; return false; }
-  const sl = await slot(); if (!sl) return false;
-  const snap = snapshot();
-  if (!force && snap === lastSent) return false;
-  if (!force) { const c = await check(); if (c !== 'ok') { hooks.result?.(c); return false; } }
-  const iv = crypto.getRandomValues(new Uint8Array(12));
-  const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, sl.k, enc.encode(snap));
-  const t = Date.now(), body = JSON.stringify({ t, v: 1, iv: b64(iv), ct: b64(ct) });
-  const r = await serverFetch(`/sync/${sl.name}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body, keepalive: keepalive && body.length < 60000 });
-  if (!r.ok) { backupState.status = 'Sichern fehlgeschlagen (' + r.status + ')'; return false; }
-  lastSent = snap; lastAt = t; backupState.at = t; backupState.status = 'gesichert';
-  applying = true; S.backupT = t; save(); applying = false;
-  return true;
-}
-
 async function fetchRemote() {
   const sl = await slot();
   const r = await serverFetch(`/sync/${sl.name}`, { cache: 'no-store' });
@@ -60,76 +50,95 @@ async function fetchRemote() {
   if (!r.ok) throw new Error('Sicherung laden fehlgeschlagen (' + r.status + ')');
   const j = await r.json();
   const data = JSON.parse(dec.decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(j.iv) }, sl.k, unb64(j.ct))));
-  return { t: j.t, data };
+  const kt = data._kt || {}; delete data._kt;
+  return { t: j.t, data, kt };
 }
-// Fahrten (= Verbrauchsstatistik und persönlicher Faktor), Ladebuch und eigene Stationspreise beider Geräte
-// zusammenführen – nichts geht verloren; Einstellungen, Adressbuch und Vignetten kommen aus dem neuesten Stand
-const LOGS = ['trips', 'charges'];
-const mergeLog = (a = [], b = []) => { const m = new Map(); for (const x of [...a, ...b]) if (x) m.set(String(x.start ?? x.t ?? JSON.stringify(x)), x); return [...m.values()].sort((x, y) => (x.start || 0) - (y.start || 0)); };
-function apply(remote) {
-  applying = true; let extra = false;
-  for (const [k, v] of Object.entries(remote.data)) {
-    if (SKIP.has(k) || !Object.hasOwn(S, k)) continue;   // nur bekannte Felder
-    if (LOGS.includes(k)) { S[k] = mergeLog(S[k], v); if (S[k].length > (v || []).length) extra = true; }
-    else if (k === 'stationPrices') S[k] = { ...(S[k] || {}), ...(v || {}) };
-    else S[k] = v;
-  }
-  if (S.sync) S.sync.t = 0;          // Abgleich danach frisch vom Server holen
-  sanitizeState(S);
-  S.backupT = remote.t; save(); applying = false;
-  // Hat dieses Gerät eigene Fahrten/Ladevorgänge beigesteuert, gleich den gemeinsamen Stand sichern (beim nächsten Start)
-  setChanged(extra ? Date.now() : remote.t);
-  lastSent = extra ? '' : snapshot(); lastAt = 0; backupState.at = remote.t; backupState.status = 'wiederhergestellt';
-}
-/** Sicherung holen und übernehmen. Gibt true zurück, wenn Daten übernommen wurden. */
-export async function restore() {
-  if (!hasAccess()) throw new Error('Kein Zugangscode');
-  const remote = await fetchRemote();
-  if (!remote) { backupState.status = 'noch keine Sicherung'; return false; }
-  apply(remote); return true;
-}
-/**
- * Abgleich mit der Sicherung: hat ein anderes Gerät inzwischen neuer gesichert?
- *  – hier seit der letzten Sicherung nichts geändert → neueren Stand übernehmen ('restored')
- *  – hier auch geändert → nichts überschreiben, Nutzer entscheiden lassen ('conflict')
- *  – sonst 'ok' (hier darf gesichert werden)
- */
-export async function check() {
-  if (!hasAccess()) return 'ok';
-  const remote = await fetchRemote();
-  if (!remote || remote.t <= (S.backupT || 0)) return 'ok';
-  if (changedAt() <= (S.backupT || 0) || looksFresh()) { apply(remote); return 'restored'; }
-  backupState.status = 'Neuerer Stand von anderem Gerät';
-  return 'conflict';
-}
-/** Nach dem Löschen des Speichers bzw. beim ersten Start mit Code: automatisch zurückholen */
-export async function restoreIfFresh() {
-  if (!hasAccess() || !looksFresh()) return false;
-  try { return await restore(); } catch (e) { backupState.status = 'Fehler: ' + e.message; return false; }
+async function push(data, kt) {
+  const sl = await slot(); if (!sl) return 0;
+  let payload = { ...data, _kt: kt }, s = JSON.stringify(payload);
+  // Obergrenze des Servers (300 kB): notfalls die ältesten Fahrten weglassen – Einstellungen gehen immer mit
+  while (s.length > 270000 && payload.trips?.length > 20) { payload = { ...payload, trips: payload.trips.slice(Math.ceil(payload.trips.length / 4)) }; s = JSON.stringify(payload); }
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, sl.k, enc.encode(s));
+  const t = Date.now(), body = JSON.stringify({ t, v: 2, iv: b64(iv), ct: b64(ct) });
+  const r = await serverFetch(`/sync/${sl.name}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body });
+  if (!r.ok) throw new Error('Sichern fehlgeschlagen (' + r.status + ')');
+  return t;
 }
 
-const hooks = {};
-/** onResult('restored' | 'conflict'); canReload(): darf jetzt neu geladen werden (nicht während der Navigation) */
-export function startBackup(onResult, canReload = () => true) {
-  hooks.result = c => { if (c === 'restored' && !canReload()) return; onResult?.(c); };
-  // Browser bitten, die Daten nicht von selbst zu löschen (schützt nicht vor „Website-Daten löschen“)
-  try { navigator.storage?.persist?.(); } catch {}
-  const run = async () => {
-    if (!hasAccess() || !canReload()) return;
-    try {
-      const c = await check();
-      if (c !== 'ok') return hooks.result(c);
-      if (changedAt() > (S.backupT || 0) || !S.backupT) { lastSent = ''; schedule(5000); }   // eigene Änderungen noch nicht gesichert
-    } catch (e) { backupState.status = 'Fehler: ' + e.message; }
-  };
-  run();
-  onChange(() => { if (!applying) { setChanged(Date.now()); if (hasAccess()) schedule(DEBOUNCE); } });
-  const flush = () => { if (timer) { clearTimeout(timer); timer = null; backupNow(false, true).catch(() => {}); } };
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); else run(); });
-  addEventListener('pagehide', flush);
+// Fahrten, Ladebuch: Vereinigung (nichts geht verloren; bei gleichem Eintrag gilt die neuere Seite)
+const LOGS = ['trips', 'charges'];
+const logKey = x => String(x.start ?? x.t ?? JSON.stringify(x));
+const mergeLog = (a = [], b = [], preferB) => { const m = new Map(); for (const x of (preferB ? [...a, ...b] : [...b, ...a])) if (x) m.set(logKey(x), x); return [...m.values()].sort((x, y) => (x.start || 0) - (y.start || 0)); };
+
+/** Einmal abgleichen. Gibt die Liste der Einstellungen zurück, die sich hier geändert haben. */
+export function syncNow() { if (!busy) busy = doSync().finally(() => { busy = null; }); return busy; }
+async function doSync() {
+  if (!hasAccess()) return [];
+  markChanges();
+  const kt = load(LS.t);
+  const remote = await fetchRemote();
+  const local = {}; for (const k of keys()) local[k] = S[k];
+  const mkt = { ...kt }, changedHere = [], merged = {};
+  let needPush = !remote;
+  if (remote) {
+    for (const k of new Set([...Object.keys(remote.data), ...Object.keys(local)])) {
+      if (SKIP.has(k) || k === '__proto__' || !Object.hasOwn(S, k)) continue;   // nur bekannte Felder
+      const rv = remote.data[k], lv = local[k];
+      const rT = remote.kt[k] ?? (rv !== undefined ? remote.t : 0), lT = kt[k] ?? 0;
+      let v;
+      if (LOGS.includes(k)) v = mergeLog(lv, rv, rT > lT);
+      else if (k === 'stationPrices') v = rT > lT ? { ...(lv || {}), ...(rv || {}) } : { ...(rv || {}), ...(lv || {}) };
+      else v = rv === undefined ? lv : lv === undefined ? rv : rT > lT ? rv : lv;
+      mkt[k] = Math.max(rT, lT);
+      const vj = JSON.stringify(v);
+      if (vj !== JSON.stringify(lv)) { merged[k] = v; changedHere.push(k); }
+      if (vj !== JSON.stringify(rv)) needPush = true;
+    }
+  }
+  if (changedHere.length) {
+    applying = true;
+    for (const k of changedHere) S[k] = merged[k];
+    sanitizeState(S); save(); applying = false;
+    const kh = load(LS.h); for (const k of changedHere) kh[k] = hash(JSON.stringify(S[k])); store(LS.h, kh);   // als bekannt merken
+  }
+  store(LS.t, mkt);
+  if (needPush) {
+    const data = {}; for (const k of keys()) data[k] = S[k];
+    const t = await push(data, mkt);
+    applying = true; S.backupT = t; save(); applying = false; backupState.at = t;
+  } else if (remote) backupState.at = remote.t;
+  backupState.status = 'ok';
+  return changedHere;
 }
-function schedule(ms) {
-  clearTimeout(timer);
-  const wait = Math.max(ms, lastAt + MIN_GAP - Date.now());
-  timer = setTimeout(() => { timer = null; backupNow().catch(e => { backupState.status = 'Fehler: ' + e.message; }); }, wait);
+
+/** Stand vom Server übernehmen: eigene Einstellungen gelten als älter (Fahrten/Ladebuch bleiben vereinigt). */
+export async function restore() {
+  if (!hasAccess()) throw new Error('Kein Zugangscode');
+  markChanges(); const kt = load(LS.t); for (const k of Object.keys(kt)) kt[k] = 0; store(LS.t, kt);
+  return syncNow();
+}
+/** Jetzt sichern: eigene Einstellungen gelten als die neuesten. */
+export async function backupNow() {
+  if (!hasAccess()) return false;
+  markChanges(); const kt = load(LS.t), now = Date.now(); for (const k of keys()) kt[k] = now; store(LS.t, kt);
+  await syncNow(); return true;
+}
+/** Neues/gelöschtes Gerät: alles vom Server holen. */
+export async function restoreIfFresh() {
+  if (!hasAccess()) return false;
+  if (S.backupT || S.favorites?.length || S.trips?.length || S.charges?.length) return false;
+  try { await restore(); return true; } catch (e) { backupState.status = 'Fehler: ' + e.message; return false; }
+}
+
+/** onApplied(liste) – die App frischt die Anzeige auf, ohne neu zu laden. */
+export function startBackup(onApplied) {
+  hooks.applied = onApplied;
+  try { navigator.storage?.persist?.(); } catch {}
+  markChanges();
+  const run = () => { if (!hasAccess()) return; syncNow().then(ch => { if (ch.length) hooks.applied?.(ch); }).catch(e => { backupState.status = 'Fehler: ' + e.message; }); };
+  if (!S.backupT && !S.favorites?.length) restore().then(ch => { if (ch?.length) hooks.applied?.(ch); }).catch(() => {}); else run();
+  onChange(() => { if (applying || !hasAccess()) return; clearTimeout(timer); timer = setTimeout(run, DEBOUNCE); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') run(); else if (timer) { clearTimeout(timer); timer = null; run(); } });
+  setInterval(() => { if (document.visibilityState === 'visible') run(); }, POLL);
 }

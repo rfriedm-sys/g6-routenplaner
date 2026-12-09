@@ -332,20 +332,17 @@
     </div>
   </section>
   <section class="card" data-sec="account">
-    <h2>Sicherung deiner Daten</h2>
-    <p class="small muted">Alles – Einstellungen, Adressbuch, Vignetten, Tarife, Ladebuch, Fahrten – wird automatisch verschlüsselt auf deinem Server gesichert, gebunden an deinen Zugangscode. Jedes Gerät mit deinem Code (Mac, Auto) übernimmt beim Öffnen automatisch den neuesten Stand; Ladebuch und Fahrten werden zusammengeführt. Wird der Browser-Speicher gelöscht, öffne einfach deinen persönlichen Link: die App holt alles zurück.</p>
+    <h2>Meine Geräte – Abgleich und Sicherung</h2>
+    <p class="small muted">Alle Geräte mit deinem Zugangscode (Mac, Auto …) sind ein Klon: Einstellungen, Adressbuch, Vignetten, Tarife, Ladebuch und Fahrten gleichen sich automatisch ab – beim Öffnen, alle 2 Minuten und nach jeder Änderung. Bei jeder Einstellung gilt die neueste Änderung, Fahrten und Ladebuch beider Geräte werden zusammengeführt. Verschlüsselt auf deinem Server; nach gelöschtem Browser-Speicher holt dein persönlicher Link alles zurück.</p>
     <div id="backupStatus" class="small"></div>
-    <div class="row mt"><button id="btnBackupNow" class="btn">Jetzt sichern</button><button id="btnBackupRestore" class="btn">Aus Sicherung wiederherstellen</button></div>
+    <div class="row mt"><button id="btnBackupNow" class="btn">Jetzt abgleichen</button><button id="btnBackupRestore" class="btn">Stand vom Server übernehmen</button></div>
     <div id="myLinkRow" class="row mt hidden"><button id="btnMyLink" class="btn primary">Meinen persönlichen Link kopieren</button><span class="small muted">Gut aufbewahren – damit kommst du nach dem Löschen wieder an alles.</span></div>
   </section>
   <section class="card" data-sec="account">
     <h2>Eigener Server und Abgleich</h2>
     <p class="small muted">Dein privater Server (Cloudflare) liefert Live-Belegung und Preise von Ampwhere (Rumänien, Bulgarien, Griechenland, Ungarn, Moldau, Serbien) und gleicht deine Einstellungen zwischen Mac, iPhone und Auto ab – verschlüsselt, der Server kann sie nicht lesen.</p>
     <div id="serverStatus" class="small"></div>
-    <label class="check mt"><input id="inSyncOn" type="checkbox"> Einstellungen automatisch zwischen meinen Geräten abgleichen</label>
-    <div id="syncStatus" class="small muted"></div>
-    <div class="row mt"><button id="btnSyncNow" class="btn">Jetzt abgleichen</button></div>
-    <p class="small muted">Weitere Geräte verbinden: hier einschalten, dann unten „Link erstellen“ und den Link auf dem anderen Gerät öffnen – danach gleichen sich beide von selbst ab.</p>
+    <div class="hidden"><input id="inSyncOn" type="checkbox"><div id="syncStatus"></div><button id="btnSyncNow"></button></div>
   </section>
   <section class="card" data-sec="account">
     <h2>Auf anderes Gerät übertragen</h2>

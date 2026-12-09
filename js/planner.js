@@ -222,7 +222,18 @@ export function planStops(rt, cum, chargers, ctx) {
       if (r.length) warnings.push(W('Akku reicht nicht bis zum nächsten Schnelllader an der Strecke – Ladestopp gleich am Anfang.', 'Battery does not reach the next fast charger on the route – charging stop right at the start.'));
     }
     if (!r.length) { r = ranked(0); }
-    alts = r.slice(0, 8).map(x => x.c);
+    const dupe = (list, c) => list.some(a => a.id === c.id || (Math.abs(a.lat - c.lat) < 0.0015 && Math.abs(a.lon - c.lon) < 0.0015));
+    alts = [];
+    for (const x of r.slice(0, 10)) if (alts.length < 8 && !dupe(alts, x.c)) alts.push(x.c);
+    // Mehr Auswahl zum Tauschen: auch schwächere Lader (ab 50 kW) im Umkreis von 20 km um den besten, je Standort einmal
+    const best = pick || alts[0];
+    if (best) {
+      const near = ranked(Math.min(P.minKW, 50)).map(x => x.c).filter(c => Math.abs(c.offM - best.offM) <= 20000);
+      for (const c of [...near, ...r.slice(8).map(x => x.c)]) {
+        if (alts.length >= 14) break;
+        if (!dupe(alts, c)) alts.push(c);
+      }
+    }
     if (!pick) pick = alts[0];
     if (!pick && kWh - needToEnd >= reserveKWh) {
       // Kein Lader mehr, aber das Ziel ist mit Reserve erreichbar – nur der Wunsch-Akku am Ziel wird knapp verfehlt

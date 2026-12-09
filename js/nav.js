@@ -44,7 +44,7 @@ export class Nav {
     addEventListener('resize', fit); window.visualViewport?.addEventListener('resize', fit);
     if (window.ResizeObserver) new ResizeObserver(fit).observe(document.body);
     $('#btnRepeat').onclick = () => { const n = this.nextInstr(); if (n) this.say(this.instrText(n.i, n.d)); };
-    $('#btnReplan').onclick = () => this.replanFromHere('Neu geplant');
+    $('#btnReplan').onclick = () => this.replanFromHere(U('Neu geplant', 'Re-planned'));
     $('#btnNavEnd').onclick = () => this.stop();
     const setView = v => {
       if (v !== 'overview') { S.navView = v; save(); this.follow = true; } else this.follow = false;
@@ -120,7 +120,7 @@ export class Nav {
     this.dest = a.dest; this.vias = a.vias.filter(Boolean);
     this.setRoute(p.rt2 || p.rt, p.stops);
     this.active = true; this.offCount = 0; this.spoken.clear(); this.snapAll = true;   // erste Position auf der ganzen Route suchen (Fortsetzen mitten auf der Strecke)
-    this.lastSocCheck = { soc: obd.data.soc ?? a.startSoc, off: 0, t: Date.now() };
+    this.lastSocCheck = { soc: obd.freshSoc ?? a.startSoc, off: 0, t: Date.now() }; this.lastReplanT = 0; this.offerAt = null; this.declined = new Set();
     clearInterval(this.t1); clearInterval(this.t2); clearInterval(this.t3);
     this.t1 = setInterval(() => this.liveCheck(), 60000);
     this.t2 = setInterval(() => this.availCheck(), 180000);
@@ -148,6 +148,10 @@ export class Nav {
     this.route = rt;
     const pts = rt.points, d = new Float64Array(pts.length);
     for (let i = 1; i < pts.length; i++) d[i] = d[i - 1] + TT.dist(pts[i - 1], pts[i]);
+    // Messpunkte hängen am alten Streckenmeter – auf die neue Route (beginnt bei 0) umrechnen
+    const shift = this.offM || 0;
+    if (this.lastSocCheck && shift) this.lastSocCheck = { ...this.lastSocCheck, off: this.lastSocCheck.off - shift };
+    if (this.manualSoc && shift) this.manualSoc = { ...this.manualSoc, off: this.manualSoc.off - shift };
     this.cumd = d; this.offIdx = 0; this.offM = 0;
     this.stops = stops.map(s => ({ ...s, routeOff: d[this.nearest(s.c, 0, pts.length - 1)] }));
     // Energie entlang der Route für Live-Prognose
@@ -366,7 +370,7 @@ export class Nav {
     if (next && TT.dist(this.gps, next.c) < 150) {
       if (!next.arrived) { next.arrived = true; this.say(L(`Ladestopp erreicht: ${next.c.name}. Laden auf ${next.target} Prozent.`, `Charging stop reached: ${next.c.name}. Charge to ${next.target} percent.`)); }
     } else if (next?.arrived && TT.dist(this.gps, next.c) > 600) {
-      this.stops.shift(); this.lastSocCheck = { soc: obd.data.soc ?? next.target, off: this.offM, t: Date.now() };
+      this.stops.shift(); this.lastSocCheck = { soc: obd.freshSoc ?? next.target, off: this.offM, t: Date.now() }; if (obd.freshSoc == null) this.manualSoc = { soc: next.target, off: this.offM, t: Date.now() };
       this.say(this.stops[0] ? L(`Weiter zum nächsten Ladestopp: ${this.stops[0].c.name}.`, `Continue to the next charging stop: ${this.stops[0].c.name}.`) : L('Weiter zum Ziel.', 'Continue to your destination.'));
     }
     if (!this.arrivedDest && this.dest && this.cumd && this.cumd[this.cumd.length - 1] - this.offM < 60 && TT.dist(this.gps, this.dest) < 120) {
@@ -444,7 +448,7 @@ export class Nav {
 
   // ---------- Prognose und Neuplanung ----------
   liveSoc() {
-    if (obd.connected && obd.data.soc != null) return obd.data.soc;
+    if (obd.freshSoc != null) return obd.freshSoc;   // nur frische Werte – nie den Stand von vor dem Laden
     const m = this.manualSoc;   // von Hand eingegeben: mit dem Plan-Verbrauch fortschreiben
     return m ? Math.max(0, m.soc - (this.offM - m.off) * (this.kWhPerM || 0) / S.vehicle.capacity * 100) : null;
   }
@@ -462,19 +466,61 @@ export class Nav {
     if (!this.active) return;
     this.saveResume();
     if (this.rangeMarks().map(m => m.lvl).join() !== this.rangeShown) this.drawRoute();
+    if (this.replanning) return;
     const next = this.stops[0];
     const target = next ? next.routeOff : this.cumd[this.cumd.length - 1];
     const arr = this.socAt(target);
     if (arr == null) return;
     const need = next ? S.plan.reserve - 4 : S.plan.destSoc - 4;
-    if (arr < need) {
-      this.say(L('Der Verbrauch ist höher als geplant. Ich plane die Ladestopps neu.', 'Consumption is higher than planned. Re-planning charging stops.'));
-      await this.replanFromHere('Höherer Verbrauch – Ladestopps angepasst');
-    } else if (next && arr > S.plan.reserve + 25 && this.stops.length >= 1 && !this.skipOffered) {
-      // Vielleicht kann ein Stopp entfallen oder weiter hinten liegen
-      this.skipOffered = true;
-      this.banner(`Weniger Verbrauch als geplant: Ankunft an ${esc(next.c.name)} mit ca. ${Math.round(arr)} %.`, [['Neu planen', () => this.replanFromHere('Ladestopps angepasst')]]);
+    const quiet = Date.now() - (this.lastReplanT || 0) < 10 * 60000;   // höchstens alle 10 min neu rechnen
+    if (arr < need && !quiet) {
+      await this.autoReplan('more', arr);
+    } else if (next && arr > S.plan.reserve + 25 && !quiet && arr >= (this.offerAt ?? -99) + 10) {
+      // Vielleicht kann ein Stopp entfallen oder weiter hinten liegen – im Hintergrund prüfen, nur bei echter Änderung fragen
+      this.offerAt = arr;
+      await this.autoReplan('less', arr);
     }
+  }
+  // Neuplanung ab hier berechnen (ohne sie schon zu übernehmen)
+  async computeReplan() {
+    const soc = this.liveSoc() ?? Math.round(this.socAt(this.offM) ?? this.startSoc);
+    const locs = [this.gps, ...this.vias, this.dest];
+    const opt = { ...this.app.lastOpt, startSoc: soc, departTime: Date.now(), alternatives: 0, heading: (this.gps.speed ?? 0) >= 15 ? this.gps.heading : null, departAt: null };
+    const [rt] = await TT.route(locs, opt);
+    const p = await planFull(rt, locs, { ...opt, avoid: this.app.avoid });
+    return { p, soc };
+  }
+  sameStops(a, b) { return a.length === b.length && a.every((s, i) => s.c.id === b[i].c.id || TT.dist(s.c, b[i].c) < 300); }
+  applyReplan({ p, soc }, msg) {
+    this.plan = p; this.lastSocCheck = { soc, off: 0, t: Date.now() };
+    this.offM = 0; this.setRoute(p.rt2 || p.rt, p.stops);
+    this.saveResume(); this.offCount = 0; this.spoken.clear();
+    const first = p.stops[0], n = p.stops.length;
+    this.banner(U(`${esc(msg)}: ${n} Ladestopp${n === 1 ? '' : 's'}${first ? `, nächster <b>${esc(first.c.name)}</b> (km ${Math.round(first.offKm)}, Ankunft ${Math.round(first.arriveSoc)} %)` : ''}. Ankunft am Ziel ${fmtTime(p.arrival)} mit ${Math.round(p.arriveSoc)} %.`,
+      `${esc(msg)}: ${n} charging stop${n === 1 ? '' : 's'}${first ? `, next <b>${esc(first.c.name)}</b> (km ${Math.round(first.offKm)}, arrival ${Math.round(first.arriveSoc)} %)` : ''}. Arrival at destination ${fmtTime(p.arrival)} with ${Math.round(p.arriveSoc)} %.`), [['OK', () => {}]]);
+    this.render();
+  }
+  // Automatische Prüfung: still rechnen; nur wenn sich die Ladestopps wirklich ändern, melden (einmal, nicht wiederholt)
+  async autoReplan(kind, arr) {
+    if (!this.gps || this.replanning) return;
+    this.replanning = true; this.lastReplanT = Date.now();
+    try {
+      const r = await this.computeReplan();
+      if (this.sameStops(r.p.stops, this.stops)) return;
+      const key = r.p.stops.map(s => s.c.id).join();
+      if (kind === 'more') {
+        this.say(L('Der Verbrauch ist höher als geplant. Ich habe die Ladestopps angepasst.', 'Consumption is higher than planned. Charging stops adjusted.'));
+        this.applyReplan(r, U('Höherer Verbrauch – Ladestopps angepasst', 'Higher consumption – charging stops adjusted'));
+      } else if (!this.declined.has(key)) {
+        const next = this.stops[0], f = r.p.stops[0];
+        const what = !f ? U('kein Ladestopp mehr nötig', 'no charging stop needed any more')
+          : r.p.stops.length < this.stops.length ? U(`${r.p.stops.length} statt ${this.stops.length} Ladestopps, nächster ${esc(f.c.name)}`, `${r.p.stops.length} instead of ${this.stops.length} charging stops, next ${esc(f.c.name)}`)
+          : U(`nächster Ladestopp ${esc(f.c.name)} (km ${Math.round(f.offKm)})`, `next charging stop ${esc(f.c.name)} (km ${Math.round(f.offKm)})`);
+        this.banner(U(`Weniger Verbrauch als geplant (Ankunft ${esc(next.c.name)} mit ca. ${Math.round(arr)} %). Vorschlag: <b>${what}</b>.`, `Less consumption than planned (arrival at ${esc(next.c.name)} with approx. ${Math.round(arr)} %). Suggestion: <b>${what}</b>.`),
+          [[U('Übernehmen', 'Apply'), () => this.applyReplan(r, U('Ladestopps angepasst', 'Charging stops adjusted'))], [U('Behalten', 'Keep'), () => this.declined.add(key)]]);
+      }
+    } catch (e) { console.warn('replan', e); }
+    finally { this.replanning = false; }
   }
   async availCheck() {
     const { hasLive, liveAvail } = await import('./ampwhere.js');
@@ -528,9 +574,10 @@ export class Nav {
   }
   async switchStop(c) {
     const s = this.stops[0];
-    this.stops[0] = { ...s, c, alts: s.alts.filter(x => x.id !== c.id).concat([s.c]), arrived: false };
-    this.app.avoid.add(s.c.id);
-    await this.reroute('Ladestopp gewechselt');
+    this.stops[0] = { ...s, c, alts: (s.alts || []).filter(x => x.id !== c.id).concat([s.c]), arrived: false };
+    this.app.avoid.add(s.c.id); this.declined?.add?.(this.stops.map(x => x.c.id).join());
+    this.lastReplanT = Date.now();   // gerade bewusst gewählt: nicht gleich wieder umplanen
+    await this.reroute(U('Ladestopp gewechselt: ', 'Charging stop changed: ') + c.name);
     this.say(L(`Neuer Ladestopp: ${c.name}.`, `New charging stop: ${c.name}.`));
   }
   async reroute(msg) {
@@ -549,21 +596,13 @@ export class Nav {
     finally { this.rerouting = false; }
   }
   async replanFromHere(msg) {
-    if (!this.gps) return toast('Kein GPS.');
-    const soc = this.liveSoc() ?? Math.round(this.socAt(this.offM) ?? this.startSoc);
-    toast('Plane neu …');
-    try {
-      const locs = [this.gps, ...this.vias, this.dest];
-      const opt = { ...this.app.lastOpt, startSoc: soc, departTime: Date.now(), alternatives: 0, heading: (this.gps.speed ?? 0) >= 15 ? this.gps.heading : null, departAt: null };
-      const [rt] = await TT.route(locs, opt);
-      const p = await planFull(rt, locs, { ...opt, avoid: this.app.avoid });
-      this.plan = p; this.lastSocCheck = { soc, off: 0, t: Date.now() };
-      this.setRoute(p.rt2 || p.rt, p.stops);
-      this.skipOffered = false;
-      const first = p.stops[0];
-      this.banner(`${esc(msg)}: ${p.stops.length} Ladestopp${p.stops.length === 1 ? '' : 's'}${first ? `, nächster <b>${esc(first.c.name)}</b> (km ${Math.round(first.offKm)}, Ankunft ${Math.round(first.arriveSoc)} %)` : ''}. Ankunft am Ziel ${fmtTime(p.arrival)} mit ${Math.round(p.arriveSoc)} %.`, [['OK', () => {}]]);
-      this.render();
-    } catch (e) { toast('Neuplanung fehlgeschlagen: ' + e.message); }
+    if (!this.gps) return toast(U('Kein GPS.', 'No GPS.'));
+    if (this.replanning) return toast(U('Neuplanung läuft schon …', 'Re-planning already running …'));
+    this.replanning = true; this.lastReplanT = Date.now();
+    toast(U('Plane neu …', 'Re-planning …'));
+    try { this.applyReplan(await this.computeReplan(), msg); }
+    catch (e) { toast(U('Neuplanung fehlgeschlagen: ', 'Re-planning failed: ') + e.message); }
+    finally { this.replanning = false; }
   }
   banner(html, buttons = []) {
     const b = $('#navBanner'); b.classList.remove('hidden');
@@ -676,13 +715,49 @@ export class Nav {
       ${arrSoc != null && !compact ? `<div class="nsoc"><b>⚡ ${Math.round(arrSoc)} %</b> ${en ? 'on arrival' : 'bei Ankunft'}${this.stops.length ? ` · ${this.stops.length} ${en ? 'charging stop' + (this.stops.length > 1 ? 's' : '') : 'Ladestopp' + (this.stops.length > 1 ? 's' : '')}` : ''}</div>` : ''}`;
     this.renderNextPill();
   }
+  // Tipp auf „Nächster Ladestopp“: Lader im Umkreis von 20 km um den Stopp (entlang der Route) zur Auswahl
+  async openStopPicker() {
+    const s = this.active && this.stops[0]; if (!s) return;
+    const pool = new Map();
+    for (const c of [...(this.plan?.chargers || []), ...(s.alts || [])]) if (c && c.lat != null) pool.set(c.id, c);
+    const minKW = Math.min(S.plan.minKW || 50, 50);
+    const list = [...pool.values()].map(c => ({ c, off: this.offOf(c) }))
+      .filter(x => x.off > this.offM + 500 && Math.abs(x.off - s.routeOff) <= 20000 && (x.c.maxKW >= minKW || x.c.maxKW === 0) && !this.app.avoid?.has(x.c.id))
+      .filter((x, i, a) => a.findIndex(y => TT.dist(y.c, x.c) < 150) === i)   // doppelte Einträge (Ampwhere + OCM) zusammenfassen
+      .sort((a, b) => a.off - b.off).slice(0, 14);
+    const back = document.createElement('div'); back.className = 'ctlBackdrop';
+    const pop = document.createElement('div'); pop.className = 'ctlPop stopPick';
+    const close = () => { back.remove(); pop.remove(); };
+    const draw = () => {
+      pop.innerHTML = `<div class="spHead"><b>${U('Lader um den nächsten Stopp (± 20 km)', 'Chargers around the next stop (± 20 km)')}</b><button class="spX" aria-label="close">✕</button></div><div class="spList">` + (list.length ? list.map((x, i) => {
+        const a = x.c.avail, cur = x.c.id === s.c.id || TT.dist(x.c, s.c) < 150, dKm = (x.off - this.offM) / 1000, arr = this.socAt(x.off);
+        const pr = priceFor(x.c);
+        return `<button class="spRow ${cur ? 'on' : ''}" data-i="${i}"><span class="cdot" style="background:${x.c.prov?.color || '#888'}"></span><span class="spTx"><b>${esc(x.c.name)}</b><span class="small muted">${esc(x.c.prov?.name || '')} · ${Math.round(x.c.maxKW)} kW · ${U('in', 'in')} ${fmtNum(dKm, 0)} km${arr != null ? ` · ${U('Ankunft', 'arrival')} ${Math.round(arr)} %` : ''}${pr.price ? ` · ${fmtNum(pr.price, 2)} ${pr.cur}/kWh` : ''}</span>${a?.known ? `<span class="${a.avail ? 'ok' : 'bad'} small">● ${U(`${a.avail} von ${a.total} frei`, `${a.avail} of ${a.total} free`)}</span>` : ''}</span>${cur ? `<span class="spTag">${U('gewählt', 'chosen')}</span>` : ''}</button>`;
+      }).join('') : `<div class="small muted" style="padding:14px">${U('Keine weiteren Lader in diesem Bereich bekannt.', 'No other chargers known in this area.')}</div>`) + '</div>';
+      pop.querySelector('.spX').onclick = close;
+      pop.querySelectorAll('[data-i]').forEach(b => b.onclick = () => {
+        const x = list[+b.dataset.i]; close();
+        if (x.c.id === s.c.id || TT.dist(x.c, s.c) < 150) return;
+        this.switchStop(x.c);
+      });
+    };
+    back.onclick = close;
+    document.body.append(back, pop); draw();
+    // Belegung der angezeigten Lader nachladen
+    try {
+      const { hasLive, liveAvail } = await import('./ampwhere.js');
+      await Promise.allSettled(list.filter(x => hasLive(x.c) && !x.c.avail?.known).slice(0, 8).map(async x => { x.c.avail = await liveAvail(x.c); }));
+      if (pop.isConnected) draw();
+    } catch {}
+  }
   renderNextPill() {
     const el = $('#nextPill'); const s = this.active && this.stops[0];
+    if (!el.onclick) { el.onclick = () => this.openStopPicker(); el.setAttribute('role', 'button'); el.style.cursor = 'pointer'; }
     if (!s || $('#navStage')._cls === 'w-l') { el.classList.add('hidden'); return; }
     el.classList.remove('hidden');
     const dKm = Math.max(0, (s.routeOff - this.offM) / 1000), a = s.c.avail;
     el.innerHTML = `<div class="lpl"><span>⚡ ${U('Nächster Ladestopp', 'Next charging stop')}</span></div><div class="nm">${esc(s.c.name)}</div>`
-      + `<div class="lps">${fmtNum(dKm, dKm >= 10 ? 0 : 1)} km · ${Math.round(this.socAt(s.routeOff))} % → ${s.target} %${a?.known ? ` · <span class="${a.avail ? 'ok' : 'bad'}">${U(`${a.avail}/${a.total} frei`, `${a.avail}/${a.total} free`)}</span>` : ''}</div>`;
+      + `<div class="lps">${fmtNum(dKm, dKm >= 10 ? 0 : 1)} km · ${(() => { const v = this.socAt(s.routeOff); return v == null ? '?' : Math.round(v); })()} % → ${s.target} %${a?.known ? ` · <span class="${a.avail ? 'ok' : 'bad'}">${U(`${a.avail}/${a.total} frei`, `${a.avail}/${a.total} free`)}</span>` : ''}</div>`;
   }
   // Ohne aktive Navigation: Schnellstart (geplante Route oder Ziel aus dem Adressbuch mit einem Tipp)
   renderIdle(force = false) {
@@ -748,7 +823,7 @@ export class Nav {
       <div class="row mt"><a class="btn" target="_blank" href="${gmaps(s.c, this.gps)}">Google Maps</a><button class="btn" id="btnStopAlt">${U('Ausweichlader', 'Alternative charger')}</button></div></details>`;
     el.querySelectorAll('[data-skip]').forEach(b => b.onclick = () => { this.stops.splice(+b.dataset.skip, 1); this.reroute(U('Stopp entfernt', 'Stop removed')); });
     const ba = el.querySelector('#btnStopAlt');
-    if (ba) ba.onclick = () => this.banner(U('Ausweichlader: ', 'Alternative charger: ') + s.alts.slice(0, 4).map((x, i) => `<button class="btn" data-alt="${i}">${esc(x.name)} · ${Math.round(x.maxKW)} kW</button>`).join(' '), [[U('Schließen', 'Close'), () => {}]]) || $('#navBanner').querySelectorAll('[data-alt]').forEach(b => b.onclick = () => { $('#navBanner').classList.add('hidden'); this.switchStop(s.alts[+b.dataset.alt]); });
+    if (ba) ba.onclick = () => this.openStopPicker();
   }
   renderStat() {
     const el = $('#navStat'); if (!el) return;
