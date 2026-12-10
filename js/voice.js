@@ -51,14 +51,38 @@ export function prefetch(texts) {
 }
 /** Sprechen: natürliche Stimme, sonst Browser-Stimme */
 // maxWait: so lange höchstens auf die natürliche Stimme warten – danach lieber sofort die Browser-Stimme (Abbiegen darf nicht zu spät kommen)
+let seq = 0;
+/** Laufende Ansage sofort stoppen (natürliche und Browser-Stimme) – nie zwei Stimmen übereinander */
+export function stopSpeech() {
+  try { audio?.pause(); } catch {}
+  try { window.speechSynthesis?.cancel(); } catch {}
+}
 export async function speakNatural(text, fallback, maxWait = 8000) {
-  if (!cloudOn()) return fallback();
+  const my = ++seq;                       // jede neue Ansage ersetzt die vorige, auch wenn deren Ton noch lädt
+  if (!cloudOn()) { stopSpeech(); return fallback(); }
   try {
     const url = await Promise.race([fetchAudio(text), new Promise((_, rej) => setTimeout(() => rej(new Error('zu langsam')), maxWait))]);
+    if (my !== seq) return;               // inzwischen kam eine neuere Ansage
     if (!audio) audio = new Audio();
-    window.speechSynthesis?.cancel();
-    audio.pause(); audio.src = url; audio.currentTime = 0;
+    stopSpeech();
+    audio.src = url; audio.currentTime = 0;
     await audio.play();
     lastErr = '';
-  } catch (e) { lastErr = e.message; fallback(); }
+  } catch (e) {
+    lastErr = e.message;
+    if (my !== seq) return;
+    stopSpeech(); fallback();
+  }
+}
+
+// Beste Browser-Stimme für die Sprache: natürliche/Premium-Stimmen zuerst, die Spaß-Stimmen von macOS
+// (Eddy, Grandma, Zarvox …) nie – sonst klingt die Ansage blechern
+const FUN = /eddy|flo\b|grandma|grandpa|reed|rocko|sandy|shelley|albert|bad news|bahh|bells|boing|bubbles|cellos|good news|jester|organ|superstar|trinoids|whisper|wobble|zarvox|fred|junior|kathy|ralph/i;
+const GOOD = { de: /anna|petra|markus|yannick|helena|viktor|katja|conrad|amala|google deutsch/i, en: /daniel|kate|serena|oliver|arthur|martha|google uk|sonia|libby|ryan|hazel/i };
+export function bestVoice(lang) {
+  const all = window.speechSynthesis?.getVoices() || [];
+  const l2 = lang.slice(0, 2), full = lang.replace('_', '-');
+  const cand = all.filter(v => (v.lang || '').replace('_', '-').toLowerCase().startsWith(l2) && !FUN.test(v.name));
+  const score = v => (/premium|enhanced|natural|neural|online/i.test(v.name) ? 8 : 0) + (GOOD[l2]?.test(v.name) ? 4 : 0) + ((v.lang || '').replace('_', '-') === full ? 2 : 0) + (v.localService ? 0 : 1);
+  return cand.sort((a, b) => score(b) - score(a))[0] || null;
 }

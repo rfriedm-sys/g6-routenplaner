@@ -13,11 +13,12 @@ import { makeLink, checkImport } from './transfer.js';
 import { hasLive, liveAvail } from './ampwhere.js';
 import { startBackup, syncNow, restore as backupRestore, restoreIfFresh, backupState } from './backup.js';
 import { serverHealth, serverFetch, whoAmI, serverUrl } from './server.js';
-import { VOICES, speakNatural, voiceState } from './voice.js';
+import { VOICES, speakNatural, voiceState, bestVoice } from './voice.js';
 import { applyLang } from './i18n.js';
 
-export const VERSION = '0.18.5';
+export const VERSION = '0.18.6';
 const NEWS = [
+  ['0.18.6', ['Ansagen: nie mehr zwei Stimmen übereinander – eine neue Ansage beendet die laufende, auch wenn die natürliche Stimme noch lädt', 'Browser-Stimme: beste verfügbare Stimme (z. B. Anna, Daniel, Google), nie die Spaß-Stimmen von macOS']],
   ['0.18.5', ['OBD nach dem Abschließen/Aussteigen: Die App baut die Bluetooth-Verbindung jetzt jedes Mal frisch auf und versucht es alle 10 s weiter. Sobald das Auto wach ist (Tür öffnen, Bremse), verbindet sie von selbst']],
   ['0.18.4', ['Ladevorgänge werden sofort gespeichert; Ort und Preis werden danach ergänzt (vorher konnte eine Ladung verloren gehen, wenn das Netz hing oder die App zuging)', 'Fahrt ohne Verbindung, bei der der Akku gestiegen ist: Ladung wird geschätzt eingetragen (Verbrauch der Fahrt „geschätzt“); eine von Hand eingetragene Ladung ersetzt die Schätzung', 'Alter Geräte-Abgleich (sync.js) vollständig entfernt, ungenutzter Code aufgeräumt', 'Restliche Meldungen übersetzt; Hinweistext zur Aufzeichnung korrigiert (Ende nach 10 min Stillstand)']],
   ['0.18.3', ['Ladebuch: Schnelllader/AC auch ohne kW-Angabe richtig zugeordnet (aus Menge und Dauer); Hand-Einträge wie Supernova landeten sonst bei AC']],
@@ -1050,7 +1051,7 @@ function renderSettings() {
   $('#inVoiceSpeaker').onchange = e => { S.voice.speaker = e.target.value; save(); };
   $('#btnVoiceTest').onclick = async () => {
     const txt = S.navLang === 'de' ? 'In 300 Metern rechts abbiegen auf die Strada Caracal.' : 'In 300 metres, turn right onto Strada Caracal. Then, at the roundabout, take the second exit.';
-    await speakNatural(txt, () => { const u = new SpeechSynthesisUtterance(txt); u.lang = S.navLang === 'de' ? 'de-DE' : 'en-GB'; speechSynthesis.speak(u); }, 20000);
+    await speakNatural(txt, () => { const u = new SpeechSynthesisUtterance(txt); u.lang = S.navLang === 'de' ? 'de-DE' : 'en-GB'; const v = bestVoice(u.lang); if (v) u.voice = v; speechSynthesis.speak(u); }, 20000);
     $('#voiceInfo').textContent = voiceState.error ? tl('Natürliche Stimme nicht erreichbar (' + voiceState.error + ') – Browser-Stimme verwendet.', 'Natural voice not reachable (' + voiceState.error + ') – using browser voice.') : (S.voice.mode === 'cloud' && S.navLang !== 'de' ? tl('Natürliche Stimme aktiv.', 'Natural voice active.') : tl('Browser-Stimme aktiv', 'Browser voice active') + (S.navLang === 'de' ? tl(' (die natürliche Stimme gibt es nur auf Englisch).', ' (the natural voice is English only).') : '.'));
   };
   $('#inAutoFaster').checked = S.plan.autoFaster !== false; $('#inAutoFaster').onchange = e => { S.plan.autoFaster = e.target.checked; save(); };

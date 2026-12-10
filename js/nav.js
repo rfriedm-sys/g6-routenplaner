@@ -7,7 +7,7 @@ import { net } from './net.js';
 import { $, $$, esc, fmtTime, fmtDur, fmtNum, toast, gmaps } from './util.js';
 import { lastCar, addVia, showView, plan as planAgain } from './app.js';
 import { maneuverSVG, lanesHTML, roadShield } from './maneuver.js';
-import { speakNatural, prefetch } from './voice.js';
+import { stopSpeech, speakNatural, prefetch, bestVoice } from './voice.js';
 import { LeafletNavMap, GLNavMap, loadMapLibre } from './navmap.js';
 import { isDay, setThemePos } from './theme.js';
 const L = (de, en) => (S.navLang === 'de' ? de : en);   // Sprache der Ansagen
@@ -108,8 +108,8 @@ export class Nav {
   sayBrowser(t) {
     if (!window.speechSynthesis) return;
     const u = new SpeechSynthesisUtterance(t); u.lang = S.navLang === 'de' ? 'de-DE' : 'en-GB'; u.rate = 1.0;
-    const v = speechSynthesis.getVoices().find(x => x.lang?.replace('_', '-').startsWith(u.lang.slice(0, 2)) && /en-GB|de-DE/.test(x.lang.replace('_', '-'))) || speechSynthesis.getVoices().find(x => x.lang?.startsWith(u.lang.slice(0, 2))); if (v) u.voice = v;
-    speechSynthesis.cancel(); speechSynthesis.speak(u);
+    const v = bestVoice(u.lang); if (v) u.voice = v;
+    stopSpeech(); speechSynthesis.speak(u);
   }
 
   // ---------- Route übernehmen ----------
