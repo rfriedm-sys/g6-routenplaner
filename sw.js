@@ -1,5 +1,5 @@
 // Netz zuerst (immer beim Server nachfragen, ob es eine neue Version gibt), sonst Cache – damit die App auch bei Funkloch startet
-const C = 'g6rp-v0.17.5';
+const C = 'g6rp-v0.17.6';
 const SHELL = ['./', 'index.html', 'css/app.css', 'js/app.js', 'js/util.js', 'js/store.js', 'js/obd.js', 'js/tomtom.js', 'js/planner.js', 'js/nav.js', 'js/stats.js', 'js/maneuver.js', 'js/navmap.js', 'js/official.js', 'js/transfer.js', 'js/ampwhere.js', 'js/sync.js', 'js/backup.js', 'js/net.js', 'js/controls.js', 'js/server.js', 'js/voice.js', 'js/i18n.js', 'js/theme.js', 'js/parking.js', 'js/amenities.js', 'js/tolls.js', 'vendor/fonts/inter-latin-wght-normal.woff2', 'vendor/fonts/inter-latin-ext-wght-normal.woff2', 'vendor/leaflet/leaflet.js', 'vendor/leaflet/leaflet.css', 'vendor/maplibre/maplibre-gl.js', 'vendor/maplibre/maplibre-gl.css'];
 // Bibliotheken (vendor/) liegen in einem eigenen Speicher, der App-Updates überdauert – sonst lädt jedes Update ~1 MB neu
 const VC = 'g6rp-vendor-1', isVendor = p => p.includes('vendor/');

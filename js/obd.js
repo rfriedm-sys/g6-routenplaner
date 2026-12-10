@@ -137,7 +137,7 @@ export class OBD extends EventTarget {
         if (await this.init()) { ok = true; break; }
       }
       if (!found) throw new Error(T('Adapter-Schnittstelle nicht gefunden', 'Adapter interface not found'));
-      if (!ok) throw new Error(T('Adapter antwortet nicht – bitte kurz abziehen und wieder einstecken', 'Adapter does not answer – please unplug it briefly and plug it back in'));
+      if (!ok) throw new Error(T('Adapter antwortet nicht. Hilft meist: Infotainment neu starten (Soft-Reset), sonst Adapter kurz abziehen.', 'Adapter does not answer. Usually fixed by restarting the infotainment (soft reset), otherwise unplug the adapter briefly.'));
       // nach dem Neuverbinden alles sofort frisch lesen; alter Kilometerstand darf nicht als neuer gelten
       this.round = 0; delete this.data.odo;
       this.connected = true; this.stopLoop = false; this.connectedAt = Date.now(); this.gotData = false;
