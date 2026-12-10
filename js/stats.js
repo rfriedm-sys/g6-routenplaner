@@ -261,7 +261,13 @@ export class Stats {
     this.render();
   }
   // ---------- Ladebuch ----------
-  chargeKind(x) { return x.home || x.provider === 'home' ? 'home' : (x.maxKW || 0) > 25 ? 'dc' : 'ac'; }
+  // DC oder AC: gemessene Höchstleistung, sonst Ø-Leistung aus Menge und Dauer (Hand-Einträge haben oft keine kW-Angabe;
+  // eine nachträglich erkannte Ladung schätzt die Leistung grob – liegt der Durchschnitt darüber, war sie falsch)
+  chargeKind(x) {
+    if (x.home || x.provider === 'home') return 'home';
+    const min = ((x.end || x.start) - x.start) / 60000, avg = min >= 10 ? meterKWh(x) / (min / 60) : 0;
+    return Math.max(x.maxKW || 0, avg) > 25 ? 'dc' : 'ac';
+  }
   renderCharges(ch, label) {
     const en = S.uiLang === 'en', T = (de, e) => (en ? e : de);
     const sum = (arr, f) => arr.reduce((s, x) => s + f(x), 0);

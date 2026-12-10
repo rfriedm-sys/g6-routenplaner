@@ -17,8 +17,9 @@ import { serverHealth, serverFetch, whoAmI, serverUrl } from './server.js';
 import { VOICES, speakNatural, voiceState } from './voice.js';
 import { applyLang } from './i18n.js';
 
-export const VERSION = '0.18.2';
+export const VERSION = '0.18.3';
 const NEWS = [
+  ['0.18.3', ['Ladebuch: Schnelllader/AC auch ohne kW-Angabe richtig zugeordnet (aus Menge und Dauer); Hand-Einträge wie Supernova landeten sonst bei AC']],
   ['0.18.2', ['Abgleich auf neuen Speicherplatz umgezogen: ältere App-Fassungen (offene alte Tabs, nicht neu geladenes Auto) können den neuen Stand nicht mehr überschreiben', 'Hinweis, wenn ein älterer Tab des Routenplaners noch offen ist']],
   ['0.18.1', ['Ergänzte Fahrten: auch Ladungen, die schon vor der Lücke begonnen haben, zählen beim Verbrauch mit']],
   ['0.18.0', ['Fahrtenbuch und Ladebuch neu aufgebaut: jeder Eintrag hat eine feste Kennung und Änderungszeit. Beim Abgleich gewinnt je Eintrag die neuere bzw. korrigierte Fassung, Gelöschtes kommt nicht mehr vom anderen Gerät zurück', 'Doppelte Ladevorgänge (live erkannt, nachträglich erkannt, von Hand) werden zu einem zusammengeführt: Menge, Kosten und Name von der Hand-Angabe, Akkustand und Zeiten aus der Messung', 'Von Hand eingetragene kWh gelten als „laut Säule“; der Preis je kWh wird auf die Säulen-kWh gerechnet', 'Fahrten lassen sich bearbeiten und löschen; Löschen und Rückfragen ohne Systemdialoge (die der Auto-Browser unterdrückt)', 'Persönlicher Faktor: Modellverbrauch wird über das echte Tempo aufsummiert; Kurzfahrten unter 10 km zählen nicht, wenig Strecke wird zum Modell hin gemittelt', 'Ladebuch: Anbieter aus der gespeicherten Kennung statt aus dem Namen geraten']],
