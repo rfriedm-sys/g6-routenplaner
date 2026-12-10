@@ -17,8 +17,9 @@ import { serverHealth, serverFetch, whoAmI, serverUrl } from './server.js';
 import { VOICES, speakNatural, voiceState } from './voice.js';
 import { applyLang } from './i18n.js';
 
-export const VERSION = '0.18.1';
+export const VERSION = '0.18.2';
 const NEWS = [
+  ['0.18.2', ['Abgleich auf neuen Speicherplatz umgezogen: ältere App-Fassungen (offene alte Tabs, nicht neu geladenes Auto) können den neuen Stand nicht mehr überschreiben', 'Hinweis, wenn ein älterer Tab des Routenplaners noch offen ist']],
   ['0.18.1', ['Ergänzte Fahrten: auch Ladungen, die schon vor der Lücke begonnen haben, zählen beim Verbrauch mit']],
   ['0.18.0', ['Fahrtenbuch und Ladebuch neu aufgebaut: jeder Eintrag hat eine feste Kennung und Änderungszeit. Beim Abgleich gewinnt je Eintrag die neuere bzw. korrigierte Fassung, Gelöschtes kommt nicht mehr vom anderen Gerät zurück', 'Doppelte Ladevorgänge (live erkannt, nachträglich erkannt, von Hand) werden zu einem zusammengeführt: Menge, Kosten und Name von der Hand-Angabe, Akkustand und Zeiten aus der Messung', 'Von Hand eingetragene kWh gelten als „laut Säule“; der Preis je kWh wird auf die Säulen-kWh gerechnet', 'Fahrten lassen sich bearbeiten und löschen; Löschen und Rückfragen ohne Systemdialoge (die der Auto-Browser unterdrückt)', 'Persönlicher Faktor: Modellverbrauch wird über das echte Tempo aufsummiert; Kurzfahrten unter 10 km zählen nicht, wenig Strecke wird zum Modell hin gemittelt', 'Ladebuch: Anbieter aus der gespeicherten Kennung statt aus dem Namen geraten']],
   ['0.17.6', ['OBD: Antwortet der Adapter nicht, nennt die App jetzt die Lösung – Soft-Reset des Infotainments (Bluetooth des Auto-Browsers hing)']],
@@ -1289,6 +1290,16 @@ function onSynced(ch) {
   } catch (e) { console.warn(e); }
 }
 startBackup(onSynced);
+// Ein noch offener Tab mit einer älteren App-Fassung schreibt seinen alten Stand in den gemeinsamen Speicher:
+// erkennen (Einträge ohne Kennung), eigenen Stand zurückschreiben und darauf hinweisen
+window.addEventListener('storage', e => {
+  if (e.key !== 'g6rp.v1' || !e.newValue) return;
+  try {
+    const d = JSON.parse(e.newValue);
+    const old = !('deleted' in d) || (d.trips || []).some(x => !x.id) || (d.charges || []).some(x => !x.id);
+    if (old) { save(); toast(tl('Ein älterer Tab des Routenplaners ist noch offen – bitte schließen, er überschreibt sonst Daten.', 'An older tab of the route planner is still open – please close it, otherwise it overwrites data.'), 9000); }
+  } catch {}
+});
 // Kartenbibliothek für „Unterwegs“ schon im Hintergrund laden – dann startet die Navigation ohne Wartezeit
 setTimeout(() => { if (S.navMap === 'gl' && S.tomtomKey) import('./navmap.js').then(m => m.loadMapLibre()).catch(() => {}); }, 2500);
 try { if (sessionStorage.getItem('g6rp.restored')) { sessionStorage.removeItem('g6rp.restored'); setTimeout(() => toast(tl('Deine Daten wurden aus der Sicherung übernommen (neuester Stand).', 'Your data was loaded from the backup (latest version).'), 6000), 800); } } catch {}

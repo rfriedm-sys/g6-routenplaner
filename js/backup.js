@@ -40,13 +40,16 @@ function markChanges(now = Date.now()) {
 async function slot() {
   const code = S.access?.code; if (!code) return null;
   if (cache?.code === code) return cache;
-  const name = hex(await sha('g6-backup:' + code));
+  // Ab v0.18.2 eigener Speicherplatz: ältere App-Fassungen (noch offene Tabs, Auto nicht neu geladen) schreiben in den
+  // alten Platz und können den neuen Stand nicht mehr überschreiben. Der alte Platz wird nur einmal zum Umzug gelesen.
+  const name = hex(await sha('g6-backup2:' + code)), old = hex(await sha('g6-backup:' + code));
   const k = await crypto.subtle.importKey('raw', await sha('g6-bkenc:' + code), 'AES-GCM', false, ['encrypt', 'decrypt']);
-  return cache = { code, name, k };
+  return cache = { code, name, old, k };
 }
 async function fetchRemote() {
   const sl = await slot();
-  const r = await serverFetch(`/sync/${sl.name}`, { cache: 'no-store' });
+  let r = await serverFetch(`/sync/${sl.name}`, { cache: 'no-store' });
+  if (r.status === 404) r = await serverFetch(`/sync/${sl.old}`, { cache: 'no-store' });   // Umzug vom alten Platz
   if (r.status === 404) return null;
   if (!r.ok) throw new Error('Sicherung laden fehlgeschlagen (' + r.status + ')');
   const j = await r.json();
