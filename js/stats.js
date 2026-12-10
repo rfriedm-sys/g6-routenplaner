@@ -188,7 +188,8 @@ export class Stats {
     const cap = S.vehicle.capacity; let ch = false;
     for (const t of S.trips) {
       if (!t.gap || t.socFrom == null || t.socTo == null) continue;
-      const inKWh = S.charges.filter(c => c.start >= t.start - 60000 && c.start <= t.end).reduce((a, c) => a + (c.kWh || 0), 0);
+      // alle Ladungen, die in die Lücke fallen oder hineinragen (die Lücke beginnt oft mitten in einer Ladung)
+      const inKWh = S.charges.filter(c => (c.end || c.start) > t.start && c.start <= t.end).reduce((a, c) => a + (c.kWh || 0), 0);
       const e = (t.socFrom - t.socTo) / 100 * cap + inKWh, per = e / t.km * 100;
       const ok = per >= 10 && per <= 45, kWh = ok ? +e.toFixed(2) : 0;
       if (t.kWh !== kWh || !!t.incomplete === ok) { touch(t); t.kWh = kWh; t.incomplete = !ok; t.chargedIn = +inKWh.toFixed(1); ch = true; }
