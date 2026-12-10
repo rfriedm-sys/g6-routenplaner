@@ -56,7 +56,8 @@ export const DEFAULTS = {
   favorites: [],   // {name, lat, lon}
   recent: [],
   trips: [],       // {start,end,km,kWh,avgSpeed,temp,modelKWh,note}
-  charges: [],     // {start,end,socFrom,socTo,kWh,lat,lon,provider,cost}
+  charges: [],     // {id,mt,start,end,socFrom,socTo,kWh (im Akku),meter (laut Säule),lat,lon,provider,cost}
+  deleted: {},     // Löschmerker {id: Zeit} – damit Gelöschtes beim Abgleich nicht zurückkommt
   obd: { autoConnect: true, deviceName: '' },
   warn: { speed: true, speedTol: 5, radar: false, radarCountries: ['RO', 'BG'], preheat: true },
   customProviders: [],
@@ -246,9 +247,14 @@ export function tariffOf(pid) { return state.providers[pid] || state.providers.o
 
 // Persönlicher Faktor: echter Verbrauch / Modell, gewichtet nach Strecke
 export function personalFactor() {
-  const t = state.trips.filter(x => !x.gap && x.modelKWh > 0.5 && x.kWh > 0.3 && x.km > 3);   // ergänzte Fahrten haben kein echtes Tempo/Wetter
+  // ergänzte Fahrten haben kein echtes Tempo/Wetter; Kurzfahrten (< 10 km) verzerren stark (Heizen, Akku vorwärmen)
+  const t = state.trips.filter(x => !x.gap && !x.incomplete && x.modelKWh > 0.5 && x.kWh > 0.3 && x.km >= 10);
   if (!t.length) return 1;
   const km = t.reduce((a, x) => a + x.km, 0);
   const f = t.reduce((a, x) => a + (x.kWh / x.modelKWh) * x.km, 0) / km;
-  return Math.min(1.6, Math.max(0.7, f));
+  // erst mit genug Strecke voll gewichten: bis 500 km wird zum Modell (1,0) hin gemittelt. Ältere Fahrten (Modell nur aus
+  // dem Ø-Tempo gerechnet, bis v0.18) zählen dabei nur ein Drittel – ihr Modellwert ist bei gemischtem Tempo zu niedrig.
+  const kmInt = t.filter(x => x.mInt).reduce((a, x) => a + x.km, 0);
+  const w = Math.min(1, kmInt / 500 + (km - kmInt) / 1500);
+  return Math.min(1.5, Math.max(0.75, 1 + (f - 1) * w));
 }

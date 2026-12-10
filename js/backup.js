@@ -2,6 +2,7 @@
 // Der gemeinsame Stand liegt verschlüsselt auf dem eigenen Server (Schlüssel aus dem Zugangscode – der Server kann nichts lesen).
 // Pro Einstellung gilt die neueste Änderung, egal auf welchem Gerät. Fahrten, Ladebuch und Stationspreise werden vereinigt.
 // Keine Rückfragen, keine Konflikte. Wird der Browser-Speicher gelöscht, holt der Zugangscode (persönlicher Link) alles zurück.
+import { mergeEntries, mergeDeleted, normalize } from './logbook.js';
 import { S, save, sanitizeState, onChange } from './store.js';
 import { serverFetch, hasAccess } from './server.js';
 
@@ -67,9 +68,6 @@ async function push(data, kt) {
 }
 
 // Fahrten, Ladebuch: Vereinigung (nichts geht verloren; bei gleichem Eintrag gilt die neuere Seite)
-const LOGS = ['trips', 'charges'];
-const logKey = x => String(x.start ?? x.t ?? JSON.stringify(x));
-const mergeLog = (a = [], b = [], preferB) => { const m = new Map(); for (const x of (preferB ? [...a, ...b] : [...b, ...a])) if (x) m.set(logKey(x), x); return [...m.values()].sort((x, y) => (x.start || 0) - (y.start || 0)); };
 
 /** Einmal abgleichen. Gibt die Liste der Einstellungen zurück, die sich hier geändert haben. */
 export function syncNow() { if (!busy) busy = doSync().finally(() => { busy = null; }); return busy; }
@@ -78,16 +76,22 @@ async function doSync() {
   markChanges();
   const kt = load(LS.t);
   const remote = await fetchRemote();
+  if (normalize(S)) save();
+  if (remote) normalize(remote.data);   // alte Fassung vom Server: ids nachrüsten
   const local = {}; for (const k of keys()) local[k] = S[k];
   const mkt = { ...kt }, changedHere = [], merged = {};
   let needPush = !remote;
   if (remote) {
+    // Fahrten/Ladebuch/Löschmerker zuerst gemeinsam zusammenführen und bereinigen (doppelte Ladungen usw.)
+    const del = mergeDeleted(local.deleted, remote.data.deleted);
+    const logs = { deleted: del, trips: mergeEntries(local.trips, remote.data.trips, del), charges: mergeEntries(local.charges, remote.data.charges, del) };
+    normalize(logs);
     for (const k of new Set([...Object.keys(remote.data), ...Object.keys(local)])) {
       if (SKIP.has(k) || k === '__proto__' || !Object.hasOwn(S, k)) continue;   // nur bekannte Felder
       const rv = remote.data[k], lv = local[k];
       const rT = remote.kt[k] ?? (rv !== undefined ? remote.t : 0), lT = kt[k] ?? 0;
       let v;
-      if (LOGS.includes(k)) v = mergeLog(lv, rv, rT > lT);
+      if (k in logs) v = logs[k];
       else if (k === 'stationPrices') v = rT > lT ? { ...(lv || {}), ...(rv || {}) } : { ...(rv || {}), ...(lv || {}) };
       else v = rv === undefined ? lv : lv === undefined ? rv : rT > lT ? rv : lv;
       mkt[k] = Math.max(rT, lT);

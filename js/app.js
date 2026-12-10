@@ -17,8 +17,9 @@ import { serverHealth, serverFetch, whoAmI, serverUrl } from './server.js';
 import { VOICES, speakNatural, voiceState } from './voice.js';
 import { applyLang } from './i18n.js';
 
-export const VERSION = '0.17.6';
+export const VERSION = '0.18.0';
 const NEWS = [
+  ['0.18.0', ['Fahrtenbuch und Ladebuch neu aufgebaut: jeder Eintrag hat eine feste Kennung und Änderungszeit. Beim Abgleich gewinnt je Eintrag die neuere bzw. korrigierte Fassung, Gelöschtes kommt nicht mehr vom anderen Gerät zurück', 'Doppelte Ladevorgänge (live erkannt, nachträglich erkannt, von Hand) werden zu einem zusammengeführt: Menge, Kosten und Name von der Hand-Angabe, Akkustand und Zeiten aus der Messung', 'Von Hand eingetragene kWh gelten als „laut Säule“; der Preis je kWh wird auf die Säulen-kWh gerechnet', 'Fahrten lassen sich bearbeiten und löschen; Löschen und Rückfragen ohne Systemdialoge (die der Auto-Browser unterdrückt)', 'Persönlicher Faktor: Modellverbrauch wird über das echte Tempo aufsummiert; Kurzfahrten unter 10 km zählen nicht, wenig Strecke wird zum Modell hin gemittelt', 'Ladebuch: Anbieter aus der gespeicherten Kennung statt aus dem Namen geraten']],
   ['0.17.6', ['OBD: Antwortet der Adapter nicht, nennt die App jetzt die Lösung – Soft-Reset des Infotainments (Bluetooth des Auto-Browsers hing)']],
   ['0.17.5', ['OBD: Nur noch ein Tab fragt den Adapter ab – ein zweiter offener Tab hat die Antworten abgefangen', 'OBD-Einstellungen werden nicht mehr zwischen den Geräten abgeglichen; „automatisch verbinden“ ist im Auto wieder an']],
   ['0.17.4', ['OBD: Sende- und Empfangskanal immer aus demselben Bluetooth-Dienst (vLink-Dienst zuerst); antwortet der Adapter nicht, wird der andere Dienst versucht. Bleibt der Adapter stumm, wird Bluetooth ganz neu verbunden']],
@@ -86,7 +87,7 @@ const NEWS = [
   ['0.1', ['Erste Version für den XPENG G6: Planen mit Ladestopps, TomTom-Verkehr und -Belegung, OBD direkt im Auto-Browser (iCar Pro 2S), Navigation mit Neuplanung, Verbrauchsstatistik mit persönlichem Faktor']],
 ];
 
-import { $, $$, esc, fmtTime, fmtDur, fmtNum, eur, toast, gmaps } from './util.js';
+import { $, $$, esc, fmtTime, fmtDur, fmtNum, eur, toast, gmaps, ask } from './util.js';
 export { $, $$, esc, fmtTime, fmtDur, fmtNum, eur, toast, gmaps };
 
 // ---------------- Zustand ----------------
@@ -255,17 +256,17 @@ function bookEntry(p, kind = 'fav', name) {
   return { name: name || p.label || p.name.split(',')[0], addr: p.addr || p.name, lat: p.lat, lon: p.lon, kind };
 }
 function asPoint(f) { return { name: f.name + (f.addr && f.addr !== f.name ? ', ' + f.addr : ''), lat: f.lat, lon: f.lon, label: f.name }; }
-function saveToBook(p, kind = 'fav') {
-  const name = kind === 'home' ? 'Zuhause' : kind === 'work' ? 'Arbeit' : prompt('Name für diese Adresse:', p.label || p.name.split(',')[0]);
+async function saveToBook(p, kind = 'fav') {
+  const name = kind === 'home' ? 'Zuhause' : kind === 'work' ? 'Arbeit' : await ask(tl('Name für diese Adresse:', 'Name for this address:'), { input: p.label || p.name.split(',')[0], ok: tl('Speichern', 'Save') });
   if (!name) return false;
   if (kind !== 'fav') S.favorites = S.favorites.filter(f => f.kind !== kind);
-  S.favorites.push(bookEntry(p, kind, name)); save(); fillLists(); toast(`„${name}“ gespeichert`); return true;
+  S.favorites.push(bookEntry(p, kind, name)); save(); fillLists(); toast(tl(`„${name}“ gespeichert`, `“${name}” saved`)); return true;
 }
-function quick(kind) {
+async function quick(kind) {
   const f = S.favorites.find(x => x.kind === kind);
   if (f) { setDest(asPoint(f)); return; }
   const label = kind === 'home' ? 'Zuhause' : 'Arbeit';
-  if (app.dest && confirm(`${label} ist noch nicht gespeichert. Das aktuelle Ziel „${app.dest.name}“ als ${label} speichern?`)) saveToBook(app.dest, kind);
+  if (app.dest && await ask(tl(`${label} ist noch nicht gespeichert. Das aktuelle Ziel „${app.dest.name}“ als ${label} speichern?`, `${kind === 'home' ? 'Home' : 'Work'} is not saved yet. Save the current destination “${app.dest.name}” as ${kind === 'home' ? 'home' : 'work'}?`), { ok: tl('Speichern', 'Save') })) await saveToBook(app.dest, kind);
   else { toast(`${label} im Adressbuch festlegen`); openBook(); }
 }
 function openBook() { $('#abook').classList.remove('hidden'); renderBook(); }
@@ -283,7 +284,7 @@ $('#abClearRecent').onclick = () => {
   if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = tl('Wirklich alle löschen?', 'Really delete all?'); b.classList.add('end'); setTimeout(() => { delete b.dataset.sure; b.textContent = tl('Alle löschen', 'Delete all'); b.classList.remove('end'); }, 4000); return; }
   S.recent = []; save(); fillLists(); renderBook(); nav.renderIdle?.(true); toast(tl('Zuletzt angefahrene Ziele gelöscht', 'Recent destinations deleted'));
 };
-$('#abook').addEventListener('click', e => {
+$('#abook').addEventListener('click', async e => {
   if (e.target.id === 'abook' || e.target.id === 'abClose') { $('#abook').classList.add('hidden'); return; }
   const b = e.target.closest('[data-ab],[data-rc]'); if (!b) return;
   const i = +b.dataset.i;
@@ -292,19 +293,19 @@ $('#abook').addEventListener('click', e => {
     if (act === 'dest') { setDest(asPoint(f)); $('#abook').classList.add('hidden'); }
     if (act === 'via') { addVia(asPoint(f)); $('#abook').classList.add('hidden'); }
     if (act === 'start') { setStart(asPoint(f)); $('#abook').classList.add('hidden'); }
-    if (act === 'ren') { const n = prompt('Neuer Name:', f.name); if (n) { f.name = n; save(); } }
+    if (act === 'ren') { const n = await ask(tl('Neuer Name:', 'New name:'), { input: f.name, ok: tl('Speichern', 'Save') }); if (n) { f.name = n.slice(0, 60); save(); } }
     if (act === 'kind') {
       const next = { fav: 'home', home: 'work', work: 'fav' }[f.kind || 'fav'];
       if (next !== 'fav') S.favorites.forEach(x => { if (x.kind === next) x.kind = 'fav'; });
       f.kind = next; if (next === 'home') f.name = 'Zuhause'; if (next === 'work') f.name = 'Arbeit'; save();
     }
     if (act === 'up' && i > 0) { [S.favorites[i - 1], S.favorites[i]] = [S.favorites[i], S.favorites[i - 1]]; save(); }
-    if (act === 'del' && confirm(`„${f.name}“ löschen?`)) { S.favorites.splice(i, 1); save(); }
+    if (act === 'del' && await ask(tl(`„${f.name}“ löschen?`, `Delete “${f.name}”?`), { ok: tl('Löschen', 'Delete') })) { const k = S.favorites.indexOf(f); if (k >= 0) S.favorites.splice(k, 1); save(); }
   } else {
     const r = S.recent[i]; const act = b.dataset.rc;
     if (act === 'dest') { setDest(r); $('#abook').classList.add('hidden'); }
     if (act === 'via') { addVia(r); $('#abook').classList.add('hidden'); }
-    if (act === 'save') saveToBook(r);
+    if (act === 'save') await saveToBook(r);
     if (act === 'del') { S.recent.splice(i, 1); save(); }
   }
   fillLists(); renderBook();
@@ -995,10 +996,10 @@ $('#btnNewTester').onclick = async () => {
 };
 document.addEventListener('click', async e => {
   const b = e.target.closest('[data-ccopy],[data-cmail],[data-cact],[data-cdel]'); if (!b) return;
-  if (b.dataset.ccopy) { try { await navigator.clipboard.writeText(inviteLink(b.dataset.ccopy)); toast('Einladungslink kopiert'); } catch { prompt('Link', inviteLink(b.dataset.ccopy)); } return; }
+  if (b.dataset.ccopy) { try { await navigator.clipboard.writeText(inviteLink(b.dataset.ccopy)); toast('Einladungslink kopiert'); } catch { await ask(inviteLink(b.dataset.ccopy), { cancel: tl('Schließen', 'Close') }); } return; }
   if (b.dataset.cmail) { location.href = inviteMail(b.dataset.cname, b.dataset.cmail); return; }
   try {
-    if (b.dataset.cdel && !confirm(`Zugang von ${b.dataset.cname} endgültig löschen?`)) return;
+    if (b.dataset.cdel && !await ask(tl(`Zugang von ${b.dataset.cname} endgültig löschen?`, `Delete access of ${b.dataset.cname} permanently?`), { ok: tl('Löschen', 'Delete') })) return;
     await serverFetch('/admin/codes/' + (b.dataset.cact || b.dataset.cdel), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b.dataset.cdel ? { delete: true } : { active: b.dataset.v === '1' }) });
     loadCodes();
   } catch (er) { toast(er.message); }
@@ -1022,7 +1023,7 @@ $('#btnBackupRestore').onclick = async e => {
   if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = tl('Wirklich? Einstellungen hier werden ersetzt', 'Sure? Settings here will be replaced'); b.classList.add('end'); setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = tl('Stand vom Server übernehmen', 'Take state from server'); b.classList.remove('end'); } }, 4000); return; }
   try { await backupRestore(); afterRestore(); } catch (er) { toast(er.message); }
 };
-$('#btnMyLink').onclick = async () => { const l = inviteLink(S.access.code); try { await navigator.clipboard.writeText(l); toast(tl('Persönlicher Link kopiert – gut aufbewahren (z. B. Lesezeichen, Passwort-Manager)', 'Personal link copied – keep it safe (bookmark, password manager)'), 6000); } catch { prompt('Link', l); } };
+$('#btnMyLink').onclick = async () => { const l = inviteLink(S.access.code); try { await navigator.clipboard.writeText(l); toast(tl('Persönlicher Link kopiert – gut aufbewahren (z. B. Lesezeichen, Passwort-Manager)', 'Personal link copied – keep it safe (bookmark, password manager)'), 6000); } catch { await ask(l, { cancel: tl('Schließen', 'Close') }); } };
 function renderSync() {
   renderBackup();
   serverHealth().then(h => { const el = $('#serverStatus'); if (el) el.innerHTML = '<b>Server:</b> ' + esc(h); });
@@ -1070,11 +1071,11 @@ function renderSettings() {
     const words = [...(p.custom ? p.match : []), ...(s.extra || [])].join(', ');
     return `<tr data-p="${p.id}"><td><span class="cdot" style="display:inline-block;background:${p.color}"></span></td><td>${esc(p.name)}${p.custom ? ` <button class="btn" style="min-height:30px;padding:0 8px" data-delprov="${p.id}">✕</button>` : ''}</td><td><input type="checkbox" data-k="on" ${s.on ? 'checked' : ''}></td><td><input type="checkbox" data-k="fav" ${s.fav ? 'checked' : ''}></td><td><input type="number" step="0.01" min="0" data-k="price" value="${s.price || 0}"></td><td><select data-k="cur">${CURRENCIES.map(c => `<option ${c === (s.cur || 'EUR') ? 'selected' : ''}>${c}</option>`).join('')}</select></td><td><input type="number" step="0.01" min="0" data-k="ac" value="${s.ac || ''}" placeholder="–"></td><td><input type="number" step="0.01" min="0" data-k="nprice" value="${s.night?.price || ''}" placeholder="–"></td><td><input type="time" data-k="nfrom" value="${s.night?.from || '22:00'}"></td><td><input type="time" data-k="nto" value="${s.night?.to || '07:00'}"></td><td><input type="number" step="0.01" min="0" data-k="block" value="${s.block || 0}"></td><td><input type="number" data-k="from" value="${s.from || 0}"></td><td><input type="number" step="1" min="0" data-k="credit" value="${s.credit || 0}" title="Guthaben auf dem Konto – Anbieter wird dann bevorzugt"></td><td class="small" style="white-space:nowrap">${(() => { const a = S.ampPrices?.[p.id]; const lab = s.src === 'manual' ? `<span class="warn">von Hand</span> <button class="btn" style="min-height:28px;padding:0 6px" data-unlock="${p.id}" title="wieder automatisch">↺</button>` : s.src === 'ampwhere' ? '<span class="ok">automatisch</span>' : ''; return a ? `${a.dc != null ? fmtNum(a.dc, 2) : '–'}${a.ac ? ' · AC ' + fmtNum(a.ac, 2) : ''} ${a.cur}${a.min != null && a.max !== a.min ? ` <span class="muted">(${fmtNum(a.min, 2)}–${fmtNum(a.max, 2)})</span>` : ''}<br>${lab}` : lab; })()}</td><td>${p.id === 'other' ? '' : `<input data-k="words" placeholder="${p.custom ? '' : esc(p.match.join(', '))}" value="${esc(words)}" style="min-width:150px">`}</td></tr>`;
   }).join('');
-  $('#tariffTbl').onclick = e => {
+  $('#tariffTbl').onclick = async e => {
     const u = e.target.closest('[data-unlock]'); if (u) { S.providers[u.dataset.unlock].src = ''; save(); import('./ampwhere.js').then(A => A.applyAmpTariffs(true)).then(() => { renderSettings(); toast('Preis wird wieder automatisch aus Ampwhere übernommen'); }); return; }
     const d = e.target.closest('[data-delprov]'); if (!d) return;
     const id = d.dataset.delprov, p = S.customProviders.find(x => x.id === id);
-    if (p && confirm(`Anbieter „${p.name}“ löschen?`)) { S.customProviders = S.customProviders.filter(x => x.id !== id); delete S.providers[id]; save(); renderSettings(); renderProvChips(); }
+    if (p && await ask(tl(`Anbieter „${p.name}“ löschen?`, `Delete provider “${p.name}”?`), { ok: tl('Löschen', 'Delete') })) { S.customProviders = S.customProviders.filter(x => x.id !== id); delete S.providers[id]; save(); renderSettings(); renderProvChips(); }
   };
   $('#tariffTbl').onchange = e => {
     const tr = e.target.closest('tr'), k = e.target.dataset.k; if (!tr || !k) return;
