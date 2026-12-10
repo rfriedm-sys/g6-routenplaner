@@ -1,8 +1,8 @@
 import './net.js';   // zuerst: Zeitgrenze und Netzstatus für alle Anfragen
 import './controls.js';   // eigene Auswahllisten und Kalender
-import { S, save, PROVIDERS, allProviders, addProvider, priceFor, stationKey, isAC, providerOf, tariffOf, personalFactor, DEFAULTS, CURRENCIES, money, refreshFx, toDisplay } from './store.js';
+import { S, save, allProviders, addProvider, priceFor, stationKey, isAC, personalFactor, DEFAULTS, CURRENCIES, money, refreshFx, toDisplay } from './store.js';
 import * as TT from './tomtom.js';
-import { planFull, socProfile, chargeMinutes, stopCost } from './planner.js';
+import { planFull, socProfile } from './planner.js';
 import { obd } from './obd.js';
 import { Nav } from './nav.js';
 import { Stats } from './stats.js';
@@ -11,14 +11,14 @@ import { tollNotes, setVignette, tollsUpdated, tollsStale, tollsReady, TOLLS, vi
 import { officialStatus } from './official.js';
 import { makeLink, checkImport } from './transfer.js';
 import { hasLive, liveAvail } from './ampwhere.js';
-import { startSync, push as syncPush, pull as syncPull, newSyncId, syncState } from './sync.js';
-import { startBackup, backupNow, syncNow, restore as backupRestore, restoreIfFresh, backupState } from './backup.js';
+import { startBackup, syncNow, restore as backupRestore, restoreIfFresh, backupState } from './backup.js';
 import { serverHealth, serverFetch, whoAmI, serverUrl } from './server.js';
 import { VOICES, speakNatural, voiceState } from './voice.js';
 import { applyLang } from './i18n.js';
 
-export const VERSION = '0.18.3';
+export const VERSION = '0.18.4';
 const NEWS = [
+  ['0.18.4', ['Ladevorgänge werden sofort gespeichert; Ort und Preis werden danach ergänzt (vorher konnte eine Ladung verloren gehen, wenn das Netz hing oder die App zuging)', 'Fahrt ohne Verbindung, bei der der Akku gestiegen ist: Ladung wird geschätzt eingetragen (Verbrauch der Fahrt „geschätzt“); eine von Hand eingetragene Ladung ersetzt die Schätzung', 'Alter Geräte-Abgleich (sync.js) vollständig entfernt, ungenutzter Code aufgeräumt', 'Restliche Meldungen übersetzt; Hinweistext zur Aufzeichnung korrigiert (Ende nach 10 min Stillstand)']],
   ['0.18.3', ['Ladebuch: Schnelllader/AC auch ohne kW-Angabe richtig zugeordnet (aus Menge und Dauer); Hand-Einträge wie Supernova landeten sonst bei AC']],
   ['0.18.2', ['Abgleich auf neuen Speicherplatz umgezogen: ältere App-Fassungen (offene alte Tabs, nicht neu geladenes Auto) können den neuen Stand nicht mehr überschreiben', 'Hinweis, wenn ein älterer Tab des Routenplaners noch offen ist']],
   ['0.18.1', ['Ergänzte Fahrten: auch Ladungen, die schon vor der Lücke begonnen haben, zählen beim Verbrauch mit']],
@@ -270,7 +270,7 @@ async function quick(kind) {
   if (f) { setDest(asPoint(f)); return; }
   const label = kind === 'home' ? 'Zuhause' : 'Arbeit';
   if (app.dest && await ask(tl(`${label} ist noch nicht gespeichert. Das aktuelle Ziel „${app.dest.name}“ als ${label} speichern?`, `${kind === 'home' ? 'Home' : 'Work'} is not saved yet. Save the current destination “${app.dest.name}” as ${kind === 'home' ? 'home' : 'work'}?`), { ok: tl('Speichern', 'Save') })) await saveToBook(app.dest, kind);
-  else { toast(`${label} im Adressbuch festlegen`); openBook(); }
+  else { toast(tl(`${label} im Adressbuch festlegen`, `Set ${kind === 'home' ? 'home' : 'work'} in the address book`)); openBook(); }
 }
 function openBook() { $('#abook').classList.remove('hidden'); renderBook(); }
 function renderBook() {
@@ -664,7 +664,6 @@ $('#btnClear').onclick = () => {
 };
 
 // ---------------- Darstellung ----------------
-const RCOL = ['#4c8dff', '#9aa0a6', '#9aa0a6'];
 export function renderAll() { renderCards(); renderMap(); renderChart(); renderSchedule(); }
 // Kosten der ganzen Fahrt: Ladestopps zum Stationspreis + übrige Energie zum Strompreis zu Hause (+ Ladeverluste)
 function routeCost(p) {
@@ -1030,15 +1029,7 @@ $('#btnMyLink').onclick = async () => { const l = inviteLink(S.access.code); try
 function renderSync() {
   renderBackup();
   serverHealth().then(h => { const el = $('#serverStatus'); if (el) el.innerHTML = '<b>Server:</b> ' + esc(h); });
-  $('#inSyncOn').checked = !!S.sync?.on;
-  $('#syncStatus').textContent = S.sync?.on ? (syncState.status || 'eingeschaltet') + (syncState.at ? ' · ' + fmtTime(syncState.at) : '') : 'aus';
 }
-$('#inSyncOn').onchange = async e => {
-  if (e.target.checked) { if (!S.sync.id) S.sync.id = newSyncId(); S.sync.on = true; save(); try { await syncPull(); await syncPush(true); } catch (er) { syncState.status = 'Fehler: ' + er.message; } }
-  else { S.sync.on = false; save(); }
-  renderSync();
-};
-$('#btnSyncNow').onclick = async () => { try { const ch = await syncPull(); await syncPush(); toast(ch ? 'Einstellungen vom anderen Gerät übernommen' : 'Abgeglichen'); if (ch) { renderProvChips(); fillLists(); keyHint(); renderSettings(); } } catch (e) { toast(e.message); } renderSync(); };
 async function ampRefresh(force) {
   try {
     const A = await import('./ampwhere.js'); const r = await A.applyAmpTariffs(force);
@@ -1065,7 +1056,7 @@ function renderSettings() {
   $('#inNavLang').value = S.navLang || 'en'; $('#inNavLang').onchange = e => { S.navLang = e.target.value; save(); toast(S.navLang === 'de' ? 'Ansagen auf Deutsch – gilt ab der nächsten Routenberechnung' : 'Announcements in English – applies from the next route calculation'); };
   $('#inNavGL').checked = S.navMap === 'gl'; $('#inNavGL').onchange = e => { S.navMap = e.target.checked ? 'gl' : 'leaflet'; save(); toast('Wird beim nächsten Laden der Seite aktiv'); };
   $('#inPreheat').checked = S.warn.preheat; $('#inPreheat').onchange = e => { S.warn.preheat = e.target.checked; save(); };
-  $('#inRadar').checked = S.warn.radar; $('#inRadar').onchange = e => { S.warn.radar = e.target.checked; save(); if (S.warn.radar) toast('Blitzer-Ansagen nur in: ' + S.warn.radarCountries.join(', ')); };
+  $('#inRadar').checked = S.warn.radar; $('#inRadar').onchange = e => { S.warn.radar = e.target.checked; save(); if (S.warn.radar) toast(tl('Blitzer-Ansagen nur in: ', 'Speed camera alerts only in: ') + S.warn.radarCountries.join(', ')); };
   $('#inRadarCountries').value = S.warn.radarCountries.join(', '); $('#inRadarCountries').onchange = e => { S.warn.radarCountries = e.target.value.toUpperCase().split(/[,\s]+/).filter(x => /^[A-Z]{2}$/.test(x)); save(); };
   $('#inOcm').value = S.ocmKey || '';
   $('#inObdAuto').checked = S.obd.autoConnect;
@@ -1107,7 +1098,7 @@ function renderSettings() {
   $('#inLoss').value = S.lossPct; $('#inLoss').onchange = e => { S.lossPct = +e.target.value; save(); };
   $('#inHome').value = S.homePrice; $('#inHome').onchange = e => { S.homePrice = +e.target.value; save(); };
   $('#selHomeCur').value = S.homeCur; $('#selHomeCur').onchange = e => { S.homeCur = e.target.value; save(); };
-  $('#selCur').value = S.currency; $('#selCur').onchange = e => { S.currency = e.target.value; save(); toast('Anzeigewährung: ' + S.currency + ' – Route neu berechnen, damit die Kosten umgerechnet werden'); };
+  $('#selCur').value = S.currency; $('#selCur').onchange = e => { S.currency = e.target.value; save(); toast(tl('Anzeigewährung: ', 'Display currency: ') + S.currency + tl(' – Route neu berechnen, damit die Kosten umgerechnet werden', ' – recalculate the route to convert the costs')); };
   $('#inFx').value = (+S.fx.RON).toFixed(4); $('#inFx').onchange = e => { S.fx = { RON: Math.round(+e.target.value * 1e4) / 1e4, t: Date.now(), manual: true }; save(); renderSettings(); };
   $('#fxInfo').innerHTML = (S.fx.date && !S.fx.manual ? `${S.fx.src === 'BNR' ? 'BNR-Tageskurs' : 'EZB-Kurs'} vom ${new Date(S.fx.date).toLocaleDateString('de-DE')} · täglich automatisch` : S.fx.manual ? 'von Hand eingetragen – wird beim nächsten BNR-Kurs ersetzt' : 'Standardwert')
     + ' <button class="btn small" id="btnFxNow" style="margin:4px 0 0">Jetzt holen</button>';
@@ -1151,7 +1142,7 @@ $('#btnAddProv').onclick = () => {
   const words = ($('#newProvWords').value || name).split(',');
   addProvider(name, words, $('#newProvColor').value);
   $('#newProvName').value = ''; $('#newProvWords').value = '';
-  renderSettings(); renderProvChips(); toast(`„${name}“ hinzugefügt`);
+  renderSettings(); renderProvChips(); toast(tl(`„${name}“ hinzugefügt`, `“${name}” added`));
 };
 $('#btnKeySave').onclick = async () => {
   const k = $('#inKey').value.trim(); if (!k) return;
@@ -1314,6 +1305,6 @@ if (S.obd.autoConnect && obd.supported) {
   tryObd();
 }
 // Bildschirm wach halten, solange die App offen ist
-let wake; async function keepAwake() { try { wake = await navigator.wakeLock?.request('screen'); } catch {} }
+async function keepAwake() { try { await navigator.wakeLock?.request('screen'); } catch {} }
 keepAwake(); document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && keepAwake());
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {});

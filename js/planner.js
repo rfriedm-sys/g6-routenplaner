@@ -3,7 +3,7 @@
 import { S, providerOf, tariffOf, personalFactor, toDisplay, toEUR, priceFor, isAC } from './store.js';
 import { officialAlong, attachOfficial } from './official.js';
 import { ampAlong, attachAmp, hasLive, liveAvail, ampCovers } from './ampwhere.js';
-import { hasOCM, searchBlocked, chargersAlong, chargersBySampling, chargersOCM, mergeSources, searchLog, searchStats, availability, route as calcRoute, dist, consumptionAt } from './tomtom.js';
+import { hasOCM, searchBlocked, chargersAlong, chargersBySampling, chargersOCM, mergeSources, searchLog, route as calcRoute, dist, consumptionAt } from './tomtom.js';
 // Texte in der App-Sprache (Hinweise erscheinen im Fahrplan)
 const W = (de, en) => (S.uiLang === 'en' ? en : de);
 
@@ -147,7 +147,6 @@ function score(c, ctx, reachM, posM) {
     else if (a.avail === 0) s -= 35;
     if (a.oos >= a.total) s -= 100;
   }
-  const t = tariffOf(c.prov.id);
   const pr = priceFor(c, ctx.etaAt ? ctx.etaAt(c) : Date.now());
   if (pr.price) s -= Math.max(0, toEUR(pr.price, pr.cur) - 0.35) * 30; // teure Lader etwas abwerten
   return s;

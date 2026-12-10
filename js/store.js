@@ -85,7 +85,7 @@ try { state = merge(DEFAULTS, JSON.parse(localStorage.getItem(KEY) || '{}')); }
 catch { state = structuredClone(DEFAULTS); }
 
 // Umstellung von ct/kWh (v0.1) auf Preis + Währung
-for (const [id, t] of Object.entries(state.providers)) {
+for (const t of Object.values(state.providers)) {
   if (t.ct != null) { if (t.ct && !t.price) { t.price = t.ct / 100; t.cur = 'EUR'; t.block = (t.block || 0) / 100; } delete t.ct; }
 }
 if (state.homeCt != null) { state.homePrice = state.homeCt / 100; delete state.homeCt; }

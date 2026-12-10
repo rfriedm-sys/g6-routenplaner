@@ -525,3 +525,6 @@ input[type=date]::-webkit-calendar-picker-indicator,input[type=datetime-local]::
 .spTx b{font-size:15px;font-weight:600}
 .spTag{font-size:12px;color:var(--acc);font-weight:600}
 .ctlPop.stopPick{z-index:3600}
+/* v0.18.4: Auswahlfelder dürfen in schmalen Rastern nicht über den Rand ragen */
+select{max-width:100%;min-width:0;box-sizing:border-box}
+.grid2>*,.grid3>*,.grid4>*{min-width:0}

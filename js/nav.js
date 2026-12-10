@@ -5,11 +5,11 @@ import { planFull } from './planner.js';
 import { obd } from './obd.js';
 import { net } from './net.js';
 import { $, $$, esc, fmtTime, fmtDur, fmtNum, toast, gmaps } from './util.js';
-import { slotsHTML, lastCar, addVia, showView, plan as planAgain } from './app.js';
-import { maneuverSVG, signpost, lanesHTML, roadShield } from './maneuver.js';
+import { lastCar, addVia, showView, plan as planAgain } from './app.js';
+import { maneuverSVG, lanesHTML, roadShield } from './maneuver.js';
 import { speakNatural, prefetch } from './voice.js';
 import { LeafletNavMap, GLNavMap, loadMapLibre } from './navmap.js';
-import { isDay, setThemePos, onTheme } from './theme.js';
+import { isDay, setThemePos } from './theme.js';
 const L = (de, en) => (S.navLang === 'de' ? de : en);   // Sprache der Ansagen
 const U = (de, en) => (S.uiLang === 'en' ? en : de);    // Sprache der Bildschirmtexte
 export function clearResume() { try { localStorage.removeItem('g6rp.resume'); localStorage.removeItem('g6rp.resumePlan'); } catch {} }
@@ -276,7 +276,7 @@ export class Nav {
   askSoc() {
     if (!this.active || this.liveSoc() != null) return;
     let v = Math.round(this.socAt?.(this.offM) ?? this.startSoc ?? 50);
-    const draw = () => this.banner(`Kein Ladestand vom Auto (OBD). Aktueller Akku: <b>${v} %</b>`, [['Übernehmen', () => { this.manualSoc = { soc: v, off: this.offM, t: Date.now() }; this.startSoc = v; this.lastSocCheck = { soc: v, off: this.offM, t: Date.now() }; toast('Ladestand übernommen: ' + v + ' %'); this.drawRoute(); }], ['−5', () => { v = Math.max(1, v - 5); draw(); }], ['−1', () => { v = Math.max(1, v - 1); draw(); }], ['+1', () => { v = Math.min(100, v + 1); draw(); }], ['+5', () => { v = Math.min(100, v + 5); draw(); }]]);
+    const draw = () => this.banner(U(`Kein Ladestand vom Auto (OBD). Aktueller Akku: <b>${v} %</b>`, `No battery level from the car (OBD). Current battery: <b>${v} %</b>`), [[U('Übernehmen', 'Apply'), () => { this.manualSoc = { soc: v, off: this.offM, t: Date.now() }; this.startSoc = v; this.lastSocCheck = { soc: v, off: this.offM, t: Date.now() }; toast(U('Ladestand übernommen: ', 'Battery level applied: ') + v + ' %'); this.drawRoute(); }], ['−5', () => { v = Math.max(1, v - 5); draw(); }], ['−1', () => { v = Math.max(1, v - 1); draw(); }], ['+1', () => { v = Math.min(100, v + 1); draw(); }], ['+5', () => { v = Math.min(100, v + 5); draw(); }]]);
     draw();
   }
 
