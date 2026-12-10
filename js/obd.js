@@ -115,6 +115,9 @@ export class OBD extends EventTarget {
     }
     this.status(T('Verbinde mit ', 'Connecting to ') + (dev.name || 'Adapter') + ' …');
     try {
+      // Eine alte, „hängende“ Verbindung (z. B. nach dem Abschließen: Auto schläft, Adapter geht in den Ruhemodus)
+      // meldet sich weiter als verbunden, liefert aber nichts mehr. Darum vor jedem Aufbau sauber trennen.
+      if (dev.gatt?.connected) { this.manual = true; try { dev.gatt.disconnect(); } catch {} await new Promise(r => setTimeout(r, 800)); this.manual = false; }
       const server = await dev.gatt.connect();
       // Sende- und Empfangskanal immer aus DEMSELBEN Dienst nehmen (vLink-Dienst zuerst, dann 0x18F0 usw.)
       // und prüfen, ob der Adapter antwortet – sonst den nächsten Dienst versuchen
@@ -137,16 +140,19 @@ export class OBD extends EventTarget {
         if (await this.init()) { ok = true; break; }
       }
       if (!found) throw new Error(T('Adapter-Schnittstelle nicht gefunden', 'Adapter interface not found'));
-      if (!ok) throw new Error(T('Adapter antwortet nicht. Hilft meist: Infotainment neu starten (Soft-Reset), sonst Adapter kurz abziehen.', 'Adapter does not answer. Usually fixed by restarting the infotainment (soft reset), otherwise unplug the adapter briefly.'));
+      if (!ok) throw new Error(T('Adapter antwortet nicht – Auto schläft? Tür öffnen oder Bremse treten; die App verbindet dann von selbst. Hilft das nicht: Infotainment-Soft-Reset.', 'Adapter does not answer – car asleep? Open a door or press the brake; the app then reconnects by itself. If not: infotainment soft reset.'));
       // nach dem Neuverbinden alles sofort frisch lesen; alter Kilometerstand darf nicht als neuer gelten
-      this.round = 0; delete this.data.odo;
+      this.round = 0; delete this.data.odo; this.fails = 0;
       this.connected = true; this.stopLoop = false; this.connectedAt = Date.now(); this.gotData = false;
       this.status(T('Verbunden mit ', 'Connected to ') + (dev.name || 'Adapter') + T(' – warte auf Werte …', ' – waiting for values …'), 'warn');
       this.emit('connected', { name: dev.name });
       this.loop(gen);
       return true;
     } catch (e) {
-      this.status(T('OBD-Fehler: ', 'OBD error: ') + e.message, 'bad');
+      // gescheiterten Aufbau wieder ganz abbauen, damit der nächste Versuch frisch beginnt
+      this.manual = true; try { dev.gatt?.disconnect(); } catch {} setTimeout(() => { this.manual = false; }, 500);
+      this.fails = (this.fails || 0) + 1;
+      this.status(T('OBD-Fehler: ', 'OBD error: ') + e.message + (this.fails >= 3 ? T(' (versuche weiter alle 10 s)', ' (retrying every 10 s)') : ''), 'bad');
       return false;
     }
   }
@@ -163,7 +169,7 @@ export class OBD extends EventTarget {
     this.reconnecting = true;
     try {
       const ok = await this.attach(this.device);
-      if (!ok) setTimeout(() => this.reconnect(), 10000);
+      if (!ok && !this.userOff) setTimeout(() => this.reconnect(), document.visibilityState === 'visible' ? 10000 : 30000);
     } finally { this.reconnecting = false; }
   }
 

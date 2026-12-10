@@ -16,8 +16,9 @@ import { serverHealth, serverFetch, whoAmI, serverUrl } from './server.js';
 import { VOICES, speakNatural, voiceState } from './voice.js';
 import { applyLang } from './i18n.js';
 
-export const VERSION = '0.18.4';
+export const VERSION = '0.18.5';
 const NEWS = [
+  ['0.18.5', ['OBD nach dem Abschließen/Aussteigen: Die App baut die Bluetooth-Verbindung jetzt jedes Mal frisch auf und versucht es alle 10 s weiter. Sobald das Auto wach ist (Tür öffnen, Bremse), verbindet sie von selbst']],
   ['0.18.4', ['Ladevorgänge werden sofort gespeichert; Ort und Preis werden danach ergänzt (vorher konnte eine Ladung verloren gehen, wenn das Netz hing oder die App zuging)', 'Fahrt ohne Verbindung, bei der der Akku gestiegen ist: Ladung wird geschätzt eingetragen (Verbrauch der Fahrt „geschätzt“); eine von Hand eingetragene Ladung ersetzt die Schätzung', 'Alter Geräte-Abgleich (sync.js) vollständig entfernt, ungenutzter Code aufgeräumt', 'Restliche Meldungen übersetzt; Hinweistext zur Aufzeichnung korrigiert (Ende nach 10 min Stillstand)']],
   ['0.18.3', ['Ladebuch: Schnelllader/AC auch ohne kW-Angabe richtig zugeordnet (aus Menge und Dauer); Hand-Einträge wie Supernova landeten sonst bei AC']],
   ['0.18.2', ['Abgleich auf neuen Speicherplatz umgezogen: ältere App-Fassungen (offene alte Tabs, nicht neu geladenes Auto) können den neuen Stand nicht mehr überschreiben', 'Hinweis, wenn ein älterer Tab des Routenplaners noch offen ist']],
