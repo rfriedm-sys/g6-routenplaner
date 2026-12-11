@@ -186,6 +186,7 @@ const EN = {
 "Sicherung deiner Daten": "Backup of your data",
 "Alles – Einstellungen, Adressbuch, Vignetten, Tarife, Ladebuch, Fahrten – wird automatisch verschlüsselt auf deinem Server gesichert, gebunden an deinen Zugangscode. Jedes Gerät mit deinem Code (Mac, Auto) übernimmt beim Öffnen automatisch den neuesten Stand; Ladebuch und Fahrten werden zusammengeführt. Wird der Browser-Speicher gelöscht, öffne einfach deinen persönlichen Link: die App holt alles zurück.": "Everything – settings, address book, vignettes, tariffs, charging log, trips – is backed up automatically and encrypted on your server, tied to your access code. Every device with your code (Mac, car) picks up the latest version automatically when opened; charging log and trips are merged. If the browser storage is cleared, just open your personal link: the app restores everything.",
 "Jetzt sichern": "Back up now",
+"Verbindungsprotokoll (zur Fehlersuche)": "Connection log (for troubleshooting)",
 "Admin-Zugang eingerichtet. Für deine anderen Geräte: unten bei deinem Namen „Per Mail“.": "Admin access set up. For your other devices: below at your name, “By mail”.",
 "Als Zwischenziel eingefügt": "Added as waypoint",
 "Bitte einen Namen eingeben": "Please enter a name",

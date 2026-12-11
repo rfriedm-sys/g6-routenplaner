@@ -95,6 +95,7 @@ async function doSync() {
       const rT = remote.kt[k] ?? (rv !== undefined ? remote.t : 0), lT = kt[k] ?? 0;
       let v;
       if (k in logs) v = logs[k];
+      else if (k === 'diag') v = { ...(rv || {}), ...(lv || {}), ...Object.fromEntries(Object.entries(rv || {}).filter(([id, x]) => !lv?.[id] || (x?.at || 0) > (lv[id]?.at || 0))) };
       else if (k === 'stationPrices') v = rT > lT ? { ...(lv || {}), ...(rv || {}) } : { ...(rv || {}), ...(lv || {}) };
       else v = rv === undefined ? lv : lv === undefined ? rv : rT > lT ? rv : lv;
       mkt[k] = Math.max(rT, lT);

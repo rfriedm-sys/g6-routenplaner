@@ -245,7 +245,7 @@
     <h2>OBD-Adapter (iCar Pro 2S)</h2>
     <p class="small muted">Der Browser des G6 liest den Adapter direkt per Bluetooth: Ladestand, Akkutemperatur, Spannung, Strom, Tempo, Kilometerstand und Ladestatus.</p>
     <div class="row"><button id="btnObdConnect" class="btn primary">Verbinden</button><button id="btnObdDisconnect" class="btn">Trennen</button><label class="check"><input id="inObdAuto" type="checkbox"> beim Öffnen automatisch verbinden</label></div>
-    <div id="obdMsg" class="small muted mt"></div><div id="obdLive" class="obdLive mt"></div>
+    <div id="obdMsg" class="small muted mt"></div><details id="obdDiagBox" class="mt"><summary class="small">Verbindungsprotokoll (zur Fehlersuche)</summary><div class="row mt"><button id="btnObdDiagCopy" class="btn">Kopieren</button></div><pre id="obdDiag" class="small" style="white-space:pre-wrap;max-height:320px;overflow:auto;margin-top:8px"></pre></details><div id="obdLive" class="obdLive mt"></div>
   </section>
   <section class="card" data-sec="nav">
     <h2>Navigation und Ansagen</h2>

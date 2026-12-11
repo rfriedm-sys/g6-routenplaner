@@ -57,6 +57,7 @@ export const DEFAULTS = {
   recent: [],
   trips: [],       // {start,end,km,kWh,avgSpeed,temp,modelKWh,note}
   charges: [],     // {id,mt,start,end,socFrom,socTo,kWh (im Akku),meter (laut Säule),lat,lon,provider,cost}
+  diag: {},        // OBD-Verbindungsprotokoll je Gerät (zur Fehlersuche)
   deleted: {},     // Löschmerker {id: Zeit} – damit Gelöschtes beim Abgleich nicht zurückkommt
   obd: { autoConnect: true, deviceName: '' },
   warn: { speed: true, speedTol: 5, radar: false, radarCountries: ['RO', 'BG'], preheat: true },

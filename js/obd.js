@@ -28,6 +28,11 @@ export class OBD extends EventTarget {
     this.data = {}; this.connected = false; this.device = null;
     this.busy = false; this.pending = null; this.rx = ''; this.ecu = null; this.round = 0;
     this.lastUpdate = 0;
+    // Verbindungsprotokoll für die Fehlersuche (bleibt im Gerät, wird mit dem Abgleich zum Mac übertragen)
+    try { this.diag = JSON.parse(localStorage.getItem('g6rp.obdDiag') || '[]'); } catch { this.diag = []; }
+    this.log('app', 'Seite geladen');
+    for (const ev of ['pagehide', 'pageshow', 'freeze', 'resume', 'online', 'offline']) addEventListener(ev, () => this.log(ev), { capture: true });
+    document.addEventListener('visibilitychange', () => this.log('sichtbar', document.visibilityState));
     // Wachhund: kommen bei „verbunden“ 20 s keine Daten (Funkloch, App im Hintergrund), Verbindung neu aufbauen;
     // beim Zurückkehren in die App sofort prüfen
     setInterval(() => this.watchdog(), 5000);
@@ -50,6 +55,7 @@ export class OBD extends EventTarget {
     // sofort wieder, weil die alten Werte (z. B. von vor dem Laden) „zu alt“ sind (Dauerschleife ohne Daten)
     const ref = Math.max(this.lastUpdate || 0, this.connectedAt || 0);
     if (this.connected && ref && Date.now() - ref > (now ? 12000 : 25000)) {
+      this.log('wachhund', 'keine Daten seit ' + Math.round((Date.now() - ref) / 1000) + ' s');
       this.status(T('Keine Daten vom Adapter – verbinde neu …', 'No data from adapter – reconnecting …'), 'warn');
       this.connected = false; this.ecu = null; this.stopLoop = true;
       try { this.device.gatt?.disconnect(); } catch {}
@@ -59,20 +65,27 @@ export class OBD extends EventTarget {
   /** Alter der letzten Werte in Sekunden (null = noch nie) */
   /** Ladestand nur, wenn er frisch ist (höchstens 2 min alt) – alte Werte (z. B. vor dem Laden) nie zum Planen nehmen */
   get freshSoc() { return this.data.soc != null && this.age != null && this.age < 120 ? this.data.soc : null; }
+  log(ev, info = '') {
+    const e = { t: Date.now(), ev, i: String(info ?? '').slice(0, 140), c: this.connected ? 1 : 0 };
+    this.diag.push(e); if (this.diag.length > 500) this.diag.splice(0, this.diag.length - 500);
+    clearTimeout(this.diagT); this.diagT = setTimeout(() => { try { localStorage.setItem('g6rp.obdDiag', JSON.stringify(this.diag)); } catch {} this.emit('diag'); }, 1500);
+  }
   get age() { return this.lastUpdate ? (Date.now() - this.lastUpdate) / 1000 : null; }
   get supported() { return !!navigator.bluetooth; }
   emit(type, detail) { this.dispatchEvent(new CustomEvent(type, { detail })); }
-  status(msg, level = 'info') { this.statusText = msg; this.emit('status', { msg, level }); }
+  status(msg, level = 'info') { if (msg !== this.statusText) this.log('status', msg); this.statusText = msg; this.emit('status', { msg, level }); }
 
   async connect(pick = true) {
     this.userOff = false;
+    this.log('connect', pick ? 'von Hand' : 'automatisch');
     if (!this.supported) { this.status(T('Dieser Browser kann kein Bluetooth.', 'This browser has no Bluetooth.'), 'bad'); return false; }
     try {
       let dev = null;
       // Auch beim Tippen auf „OBD verbinden“ zuerst den bekannten Adapter versuchen – ohne die Geräteliste von Chrome
       // (die ist im Dunkelmodus kaum lesbar). Nur wenn das scheitert, die Liste zeigen.
       if (pick && navigator.bluetooth.getDevices && !this.forcePick) {
-        const list = await navigator.bluetooth.getDevices().catch(() => []);
+        const list = await navigator.bluetooth.getDevices().catch(e => { this.log('getDevices-Fehler', e.name + ' ' + e.message); return []; });
+        this.log('getDevices', list.map(d => d.name || d.id).join(', ') || 'keine');
         const known = list.find(d => /vlink|obd|icar|vgate/i.test(d.name || ''));
         if (known) {
           if (await this.attach(known)) return true;
@@ -84,7 +97,8 @@ export class OBD extends EventTarget {
       }
       this.forcePick = false;
       if (!pick && navigator.bluetooth.getDevices) {
-        const list = await navigator.bluetooth.getDevices();
+        const list = await navigator.bluetooth.getDevices().catch(e => { this.log('getDevices-Fehler', e.name + ' ' + e.message); return []; });
+        this.log('getDevices', list.map(d => d.name || d.id).join(', ') || 'keine (Browser hat die Freigabe vergessen?)');
         dev = list.find(d => /vlink|obd|icar|vgate/i.test(d.name || '')) || list[0] || null;
       }
       if (!dev) {
@@ -93,12 +107,13 @@ export class OBD extends EventTarget {
       }
       return await this.attach(dev);
     } catch (e) {
+      this.log('connect-Fehler', e.name + ' ' + e.message);
       this.status(e.name === 'NotFoundError' ? T('Keine Auswahl getroffen.', 'Nothing selected.') : T('OBD-Fehler: ', 'OBD error: ') + e.message, 'bad');
       return false;
     }
   }
   async attach(dev) {
-    if (this.attaching) return false;
+    if (this.attaching) { this.log('attach', 'läuft schon'); return false; }
     this.attaching = true;
     try { return await this.attachInner(dev); } finally { this.attaching = false; }
   }
@@ -117,11 +132,21 @@ export class OBD extends EventTarget {
     try {
       // Eine alte, „hängende“ Verbindung (z. B. nach dem Abschließen: Auto schläft, Adapter geht in den Ruhemodus)
       // meldet sich weiter als verbunden, liefert aber nichts mehr. Darum vor jedem Aufbau sauber trennen.
+      this.log('attach', (dev.name || dev.id) + (dev.gatt?.connected ? ' (alte Verbindung offen)' : ''));
       if (dev.gatt?.connected) { this.manual = true; try { dev.gatt.disconnect(); } catch {} await new Promise(r => setTimeout(r, 800)); this.manual = false; }
-      const server = await dev.gatt.connect();
+      let server;
+      try { server = await this.gattConnect(dev); }
+      catch (e) {
+        this.log('gatt-Fehler', e.name + ' ' + e.message);
+        // Adapter nicht in Reichweite / schläft: auf sein Funksignal warten (wo der Browser das kann), dann nochmal
+        if (dev.watchAdvertisements && await this.waitAdvert(dev, 10000)) server = await this.gattConnect(dev);
+        else throw e;
+      }
+      this.log('gatt', 'verbunden');
       // Sende- und Empfangskanal immer aus DEMSELBEN Dienst nehmen (vLink-Dienst zuerst, dann 0x18F0 usw.)
       // und prüfen, ob der Adapter antwortet – sonst den nächsten Dienst versuchen
       const svcs = await server.getPrimaryServices();
+      this.log('dienste', svcs.map(x => (x.uuid || '').slice(4, 8)).join(','));
       const rank = sv => { const i = SERVICES.findIndex(x => typeof x === 'number' ? (sv.uuid || '').startsWith('0000' + x.toString(16).padStart(4, '0')) : sv.uuid === x); return i < 0 ? 99 : i; };
       svcs.sort((a, b) => rank(a) - rank(b));
       let ok = false, found = false;
@@ -135,9 +160,10 @@ export class OBD extends EventTarget {
         if (!w || !n) continue;
         found = true;
         this.w = w; this.n = n; this.ecu = null; this.rx = ''; this.pending = null;
-        try { await n.startNotifications(); } catch { continue; }
+        try { await n.startNotifications(); } catch (e) { this.log('notify-Fehler', e.name + ' ' + e.message); continue; }
         if (!n._g6) { n.addEventListener('characteristicvaluechanged', e => this.onData(e)); n._g6 = true; }
         if (await this.init()) { ok = true; break; }
+        this.log('init', 'keine Antwort über ' + (sv.uuid || '').slice(4, 8));
       }
       if (!found) throw new Error(T('Adapter-Schnittstelle nicht gefunden', 'Adapter interface not found'));
       if (!ok) throw new Error(T('Adapter antwortet nicht – Auto schläft? Tür öffnen oder Bremse treten; die App verbindet dann von selbst. Hilft das nicht: Infotainment-Soft-Reset.', 'Adapter does not answer – car asleep? Open a door or press the brake; the app then reconnects by itself. If not: infotainment soft reset.'));
@@ -145,6 +171,7 @@ export class OBD extends EventTarget {
       this.round = 0; delete this.data.odo; this.fails = 0;
       this.connected = true; this.stopLoop = false; this.connectedAt = Date.now(); this.gotData = false;
       this.status(T('Verbunden mit ', 'Connected to ') + (dev.name || 'Adapter') + T(' – warte auf Werte …', ' – waiting for values …'), 'warn');
+      this.log('verbunden', dev.name);
       this.emit('connected', { name: dev.name });
       this.loop(gen);
       return true;
@@ -152,13 +179,29 @@ export class OBD extends EventTarget {
       // gescheiterten Aufbau wieder ganz abbauen, damit der nächste Versuch frisch beginnt
       this.manual = true; try { dev.gatt?.disconnect(); } catch {} setTimeout(() => { this.manual = false; }, 500);
       this.fails = (this.fails || 0) + 1;
+      this.log('fehlgeschlagen', `${this.fails}. Versuch: ${e.name || ''} ${e.message}`);
       this.status(T('OBD-Fehler: ', 'OBD error: ') + e.message + (this.fails >= 3 ? T(' (versuche weiter alle 10 s)', ' (retrying every 10 s)') : ''), 'bad');
       return false;
     }
   }
-  disconnect() { this.stopLoop = true; this.manual = true; this.userOff = true; try { this.device?.gatt?.disconnect(); } catch {} }
+  // gatt.connect mit Zeitlimit: hängt sonst minutenlang, wenn der Adapter schläft
+  gattConnect(dev) {
+    return Promise.race([dev.gatt.connect(), new Promise((_, rej) => setTimeout(() => rej(Object.assign(new Error(T('Zeitüberschreitung beim Verbinden', 'Connection timeout')), { name: 'TimeoutError' })), 15000))]);
+  }
+  waitAdvert(dev, ms) {
+    return new Promise(res => {
+      let done = false;
+      const end = ok => { if (done) return; done = true; dev.removeEventListener('advertisementreceived', on); try { ctl.abort(); } catch {} this.log('funksignal', ok ? 'empfangen' : 'keins in ' + ms / 1000 + ' s'); res(ok); };
+      const on = () => end(true), ctl = new AbortController();
+      dev.addEventListener('advertisementreceived', on);
+      dev.watchAdvertisements({ signal: ctl.signal }).catch(e => { this.log('funksignal', 'nicht möglich: ' + e.message); end(false); });
+      setTimeout(() => end(false), ms);
+    });
+  }
+  disconnect() { this.log('trennen', 'von Hand'); this.stopLoop = true; this.manual = true; this.userOff = true; try { this.device?.gatt?.disconnect(); } catch {} }
   onDisconnect() {
     const was = this.connected;
+    this.log('getrennt', (this.manual ? 'gewollt' : 'vom Gerät/Browser') + (was ? ', war verbunden' : ''));
     this.connected = false; this.ecu = null;
     if (was) { this.status(T('Adapter getrennt', 'Adapter disconnected'), 'warn'); this.emit('disconnected'); }
     if (!this.manual) setTimeout(() => this.reconnect(), 5000);
@@ -168,7 +211,11 @@ export class OBD extends EventTarget {
     if (this.connected || !this.device || this.reconnecting) return;
     this.reconnecting = true;
     try {
-      const ok = await this.attach(this.device);
+      // frisches Geräte-Objekt holen – das alte kann nach einem Neustart des Adapters/Browsers ungültig sein
+      let dev = this.device;
+      try { const list = await navigator.bluetooth.getDevices(); dev = list.find(d => d.id === dev.id) || list.find(d => /vlink|obd|icar|vgate/i.test(d.name || '')) || dev; } catch {}
+      this.log('reconnect', dev === this.device ? 'gleiches Gerät' : 'neues Geräte-Objekt');
+      const ok = await this.attach(dev);
       if (!ok && !this.userOff) setTimeout(() => this.reconnect(), document.visibilityState === 'visible' ? 10000 : 30000);
     } finally { this.reconnecting = false; }
   }

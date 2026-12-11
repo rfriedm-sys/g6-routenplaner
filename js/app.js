@@ -16,8 +16,9 @@ import { serverHealth, serverFetch, whoAmI, serverUrl } from './server.js';
 import { VOICES, speakNatural, voiceState, bestVoice } from './voice.js';
 import { applyLang } from './i18n.js';
 
-export const VERSION = '0.18.6';
+export const VERSION = '0.19.0';
 const NEWS = [
+  ['0.19.0', ['OBD-Verbindungsprotokoll: jeder Verbindungsschritt, Fehler und jedes Hintergrund-/Vordergrund-Ereignis wird mitgeschrieben (Einstellungen → Fahrzeug & OBD) und zur Fehlersuche an den Mac übertragen', 'Automatisch verbinden gibt nicht mehr nach 2 Minuten auf, sondern versucht es weiter, solange die App sichtbar ist; nach Radio/CarPlay sofort neuer Versuch', 'Verbindungsaufbau mit Zeitlimit; schläft der Adapter, wartet die App auf sein Funksignal (wo der Browser das kann); bei jedem Neuversuch frisches Geräte-Objekt']],
   ['0.18.6', ['Ansagen: nie mehr zwei Stimmen übereinander – eine neue Ansage beendet die laufende, auch wenn die natürliche Stimme noch lädt', 'Browser-Stimme: beste verfügbare Stimme (z. B. Anna, Daniel, Google), nie die Spaß-Stimmen von macOS']],
   ['0.18.5', ['OBD nach dem Abschließen/Aussteigen: Die App baut die Bluetooth-Verbindung jetzt jedes Mal frisch auf und versucht es alle 10 s weiter. Sobald das Auto wach ist (Tür öffnen, Bremse), verbindet sie von selbst']],
   ['0.18.4', ['Ladevorgänge werden sofort gespeichert; Ort und Preis werden danach ergänzt (vorher konnte eine Ladung verloren gehen, wenn das Netz hing oder die App zuging)', 'Fahrt ohne Verbindung, bei der der Akku gestiegen ist: Ladung wird geschätzt eingetragen (Verbrauch der Fahrt „geschätzt“); eine von Hand eingetragene Ladung ersetzt die Schätzung', 'Alter Geräte-Abgleich (sync.js) vollständig entfernt, ungenutzter Code aufgeräumt', 'Restliche Meldungen übersetzt; Hinweistext zur Aufzeichnung korrigiert (Ende nach 10 min Stillstand)']],
@@ -1300,12 +1301,37 @@ try { if (sessionStorage.getItem('g6rp.restored')) { sessionStorage.removeItem('
 checkImport((msg, ok) => { toast(msg); if (ok) { syncNow().catch(() => {}); renderProvChips(); fillLists(); keyHint(); renderSettings(); $('#ver').textContent = 'v' + VERSION + (S.navMap !== 'gl' ? ' · flache Karte' : ''); } });
 window.addEventListener('hashchange', () => checkImport((msg, ok) => { toast(msg); if (ok) location.reload(); }));
 gpsOnce().then(drawMarkers);
-// OBD: bekannten Adapter still verbinden – 2 Minuten lang alle 15 s (Adapter wacht erst mit der Zündung auf)
+// OBD: bekannten Adapter still verbinden und dranbleiben, solange die App sichtbar ist
+// (Adapter wacht erst mit der Zündung auf; nach Radio/CarPlay kommt die App aus dem Hintergrund zurück)
 if (S.obd.autoConnect && obd.supported) {
-  let tries = 0;
-  const tryObd = async () => { if (obd.connected) return; const ok = await obd.connect(false); if (!ok && ++tries < 8) setTimeout(tryObd, 15000); };
+  let tries = 0, timer = null;
+  const tryObd = async () => {
+    clearTimeout(timer); timer = null;
+    if (obd.connected || obd.attaching || obd.reconnecting || obd.userOff || !S.obd.autoConnect) return;
+    if (document.visibilityState !== 'visible') return;
+    const ok = await obd.connect(false);
+    if (!ok) timer = setTimeout(tryObd, ++tries < 12 ? 15000 : 30000);
+  };
   tryObd();
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && !obd.connected) { tries = 0; setTimeout(tryObd, 1500); } });
+  obd.addEventListener('disconnected', () => { tries = 0; timer = timer || setTimeout(tryObd, 8000); });
 }
+// Verbindungsprotokoll dieses Geräts in den Abgleich geben (so kann es am Mac ausgewertet werden)
+const DEV_ID = (() => { try { let id = localStorage.getItem('g6rp.devId'); if (!id) { id = Math.random().toString(36).slice(2, 8); localStorage.setItem('g6rp.devId', id); } return id; } catch { return 'x'; } })();
+let diagDirty = false;
+const pushDiag = () => {
+  if (!diagDirty) return; diagDirty = false;
+  S.diag = { ...(S.diag || {}), [DEV_ID]: { ua: /Linux x86_64|X11/.test(navigator.userAgent) ? 'Auto' : /Mac/.test(navigator.userAgent) ? 'Mac' : 'Gerät', at: Date.now(), log: obd.diag.slice(-250) } };
+  save();
+};
+obd.addEventListener('diag', () => { renderObdDiag(); diagDirty = true; });
+setInterval(pushDiag, 60000); addEventListener('pagehide', pushDiag); document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && pushDiag());
+function renderObdDiag() {
+  const el = $('#obdDiag'); if (!el || el.closest('details')?.open === false) return;
+  el.textContent = obd.diag.slice(-80).reverse().map(e => `${new Date(e.t).toLocaleString(S.uiLang === 'en' ? 'en-GB' : 'de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' })}  ${e.c ? '●' : '○'} ${e.ev}${e.i ? ': ' + e.i : ''}`).join('\n');
+}
+$('#obdDiagBox')?.addEventListener('toggle', renderObdDiag);
+$('#btnObdDiagCopy')?.addEventListener('click', async () => { try { await navigator.clipboard.writeText($('#obdDiag').textContent); toast(tl('Protokoll kopiert', 'Log copied')); } catch { toast(tl('Kopieren nicht möglich', 'Copy not possible')); } });
 // Bildschirm wach halten, solange die App offen ist
 async function keepAwake() { try { await navigator.wakeLock?.request('screen'); } catch {} }
 keepAwake(); document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && keepAwake());
