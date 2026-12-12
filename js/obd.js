@@ -294,8 +294,9 @@ export class OBD extends EventTarget {
     this.stopLoop = false;
     let lastT = performance.now(), empty = 0;
     while (this.connected && !this.stopLoop && gen === this.gen) {
-      // App im Hintergrund: nichts senden (der Browser liefert dann ohnehin keine Antworten)
-      if (document.visibilityState !== 'visible') { await new Promise(r => setTimeout(r, 1000)); lastT = performance.now(); empty = 0; continue; }
+      // App im Hintergrund (CarPlay, Radio, anderes Navi): weiter abfragen, damit die Fahrt aufgezeichnet wird.
+      // Kommt dort nichts an, ist das kein Fehler – kein Neustart des Adapters; Lücken füllt die Statistik aus Kilometer- und Akkustand.
+      const bg = document.visibilityState !== 'visible';
       if (this.needInit) {
         this.needInit = false; this.reiniting = true; this.ecu = null;
         await this.send('ATWS', 3000); const ok = await this.init(); this.reiniting = false;
@@ -318,7 +319,8 @@ export class OBD extends EventTarget {
         this.data.kWhIn = (this.data.kWhIn || 0) + Math.max(0, -this.data.powerKW) * dt;
       }
       // drei Runden ohne Antwort (Auto nach dem Laden neu gestartet, Adapter hängt): Adapter neu initialisieren
-      if (!Object.keys(fresh).length) {
+      if (!Object.keys(fresh).length && bg) { empty = 0; await new Promise(r => setTimeout(r, 2000)); }
+      else if (!Object.keys(fresh).length) {
         if (++empty >= 3) { empty = 0; this.ecu = null; this.status(T('Keine Werte – Adapter wird neu gestartet …', 'No values – restarting adapter …') + ' [' + (this.lastResp || '') + ']', 'warn'); console.warn('OBD leer:', this.lastResp); await this.send('ATWS', 3000); await this.init(); }
       } else empty = 0;
       if (Object.keys(fresh).length) {
