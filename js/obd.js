@@ -160,6 +160,11 @@ export class OBD extends EventTarget {
         if (!w || !n) continue;
         found = true;
         this.w = w; this.n = n; this.ecu = null; this.rx = ''; this.pending = null;
+        // Benachrichtigungen erst ab-, dann wieder anmelden: Der Bluetooth-Stack unter Linux (BlueZ, auch im Auto-Browser)
+        // merkt sich nach einem Schlaf/Neuverbinden „ist angemeldet“, schreibt die Anmeldung aber nicht neu zum Adapter –
+        // dann sendet der Adapter seine Antworten ins Leere („Adapter antwortet nicht“)
+        try { await n.stopNotifications(); } catch {}
+        await new Promise(r => setTimeout(r, 250));
         try { await n.startNotifications(); } catch (e) { this.log('notify-Fehler', e.name + ' ' + e.message); continue; }
         if (!n._g6) { n.addEventListener('characteristicvaluechanged', e => this.onData(e)); n._g6 = true; }
         if (await this.init()) { ok = true; break; }
