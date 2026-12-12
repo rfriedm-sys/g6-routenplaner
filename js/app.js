@@ -16,8 +16,9 @@ import { serverHealth, serverFetch, whoAmI, serverUrl } from './server.js';
 import { VOICES, speakNatural, voiceState, bestVoice } from './voice.js';
 import { applyLang } from './i18n.js';
 
-export const VERSION = '0.19.2';
+export const VERSION = '0.19.3';
 const NEWS = [
+  ['0.19.3', ['OBD: Die App trennt die Bluetooth-Verbindung nie mehr selbst – laut Protokoll war genau das der Auslöser (nach eigenem Trennen + Neuverbinden scheiterten alle Befehle bis zum Soft-Reset). Stattdessen wird der Adapter auf der bestehenden Verbindung neu gestartet', 'Im Hintergrund (CarPlay, Radio, Telefonat) ruht die Abfrage; zurück in der App geht es auf derselben Verbindung weiter', 'Hängt die Verbindung trotzdem, öffnet „OBD verbinden“ direkt die Geräteliste (das half laut Protokoll)', 'Statistik: Die laufende Fahrt steht sofort oben in der Liste; nach einem Halt mit Verbindungspause wird sie gleich gespeichert statt erst nach 10 min Stillstand beim Weiterfahren']],
   ['0.19.2', ['OBD: nach dem Verbinden kurze Pause und je Bluetooth-Dienst bis zu drei Versuche (das Protokoll zeigte „GATT operation failed“ direkt nach dem Verbinden); Schreibfehler werden protokolliert; App-Version steht im Protokoll']],
   ['0.19.1', ['OBD nach einem Stopp: Benachrichtigungen des Adapters werden bei jedem Verbinden ab- und neu angemeldet (der Bluetooth-Stack des Auto-Browsers verlor sie nach dem Schlafen, der Adapter „antwortete nicht“)']],
   ['0.19.0', ['OBD-Verbindungsprotokoll: jeder Verbindungsschritt, Fehler und jedes Hintergrund-/Vordergrund-Ereignis wird mitgeschrieben (Einstellungen → Fahrzeug & OBD) und zur Fehlersuche an den Mac übertragen', 'Automatisch verbinden gibt nicht mehr nach 2 Minuten auf, sondern versucht es weiter, solange die App sichtbar ist; nach Radio/CarPlay sofort neuer Versuch', 'Verbindungsaufbau mit Zeitlimit; schläft der Adapter, wartet die App auf sein Funksignal (wo der Browser das kann); bei jedem Neuversuch frisches Geräte-Objekt']],

@@ -47,19 +47,21 @@ export class OBD extends EventTarget {
         }
       };
     } catch {}
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') this.watchdog(true); });
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { this.visibleAt = Date.now(); this.watchdog(true); } });
   }
   watchdog(now = false) {
     if (!this.device || this.userOff) return;   // vom Nutzer getrennt: nicht wieder verbinden
     // Bezug: letzte Daten, aber frühestens der Verbindungsaufbau – sonst trennt der Wachhund eine frische Verbindung
     // sofort wieder, weil die alten Werte (z. B. von vor dem Laden) „zu alt“ sind (Dauerschleife ohne Daten)
-    const ref = Math.max(this.lastUpdate || 0, this.connectedAt || 0);
-    if (this.connected && ref && Date.now() - ref > (now ? 12000 : 25000)) {
-      this.log('wachhund', 'keine Daten seit ' + Math.round((Date.now() - ref) / 1000) + ' s');
-      this.status(T('Keine Daten vom Adapter – verbinde neu …', 'No data from adapter – reconnecting …'), 'warn');
-      this.connected = false; this.ecu = null; this.stopLoop = true;
-      try { this.device.gatt?.disconnect(); } catch {}
-      setTimeout(() => this.reconnect(), 1500);
+    // Im Hintergrund (Radio, CarPlay, Telefonat) liefert der Browser keine Bluetooth-Daten – das ist kein Fehler.
+    // WICHTIG: die Verbindung NIE selbst trennen. Das Protokoll zeigt: Nach einem eigenen Trennen + Neuverbinden
+    // scheitern im Auto-Browser alle Bluetooth-Befehle („GATT operation failed“), bis zum Soft-Reset.
+    if (document.visibilityState !== 'visible') return;
+    const ref = Math.max(this.lastUpdate || 0, this.connectedAt || 0, this.visibleAt || 0);
+    if (this.connected && ref && Date.now() - ref > 20000 && !this.reiniting) {
+      this.log('wachhund', 'keine Daten seit ' + Math.round((Date.now() - ref) / 1000) + ' s – Adapter neu initialisieren (ohne Trennen)');
+      this.status(T('Keine Werte – Adapter wird neu gestartet …', 'No values – restarting adapter …'), 'warn');
+      this.needInit = true; this.visibleAt = Date.now();
     } else if (!this.connected && now && !this.reconnecting) this.reconnect();
   }
   /** Alter der letzten Werte in Sekunden (null = noch nie) */
@@ -196,7 +198,11 @@ export class OBD extends EventTarget {
       this.manual = true; try { dev.gatt?.disconnect(); } catch {} setTimeout(() => { this.manual = false; }, 500);
       this.fails = (this.fails || 0) + 1;
       this.log('fehlgeschlagen', `${this.fails}. Versuch: ${e.name || ''} ${e.message}`);
-      this.status(T('OBD-Fehler: ', 'OBD error: ') + e.message + (this.fails >= 3 ? T(' (versuche weiter alle 10 s)', ' (retrying every 10 s)') : ''), 'bad');
+      // Im Protokoll klappte danach das Verbinden über die Geräteliste (frisches Geräte-Objekt) – beim nächsten Tipp direkt anbieten
+      if (this.fails >= 2) this.forcePick = true;
+      this.status(this.fails >= 2
+        ? T('OBD hängt: Tippe auf „OBD verbinden“ und wähle IOS-Vlink in der Liste. Bleibt die Liste leer: Infotainment-Soft-Reset.', 'OBD stuck: tap “Connect OBD” and pick IOS-Vlink in the list. If the list stays empty: infotainment soft reset.')
+        : T('OBD-Fehler: ', 'OBD error: ') + e.message, 'bad');
       return false;
     }
   }
@@ -232,7 +238,7 @@ export class OBD extends EventTarget {
       try { const list = await navigator.bluetooth.getDevices(); dev = list.find(d => d.id === dev.id) || list.find(d => /vlink|obd|icar|vgate/i.test(d.name || '')) || dev; } catch {}
       this.log('reconnect', dev === this.device ? 'gleiches Gerät' : 'neues Geräte-Objekt');
       const ok = await this.attach(dev);
-      if (!ok && !this.userOff) setTimeout(() => this.reconnect(), document.visibilityState === 'visible' ? 10000 : 30000);
+      if (!ok && !this.userOff) setTimeout(() => this.reconnect(), document.visibilityState === 'visible' && (this.fails || 0) < 3 ? 10000 : 30000);
     } finally { this.reconnecting = false; }
   }
 
@@ -288,6 +294,14 @@ export class OBD extends EventTarget {
     this.stopLoop = false;
     let lastT = performance.now(), empty = 0;
     while (this.connected && !this.stopLoop && gen === this.gen) {
+      // App im Hintergrund: nichts senden (der Browser liefert dann ohnehin keine Antworten)
+      if (document.visibilityState !== 'visible') { await new Promise(r => setTimeout(r, 1000)); lastT = performance.now(); empty = 0; continue; }
+      if (this.needInit) {
+        this.needInit = false; this.reiniting = true; this.ecu = null;
+        await this.send('ATWS', 3000); const ok = await this.init(); this.reiniting = false;
+        this.log('init', ok ? 'Adapter antwortet wieder' : 'keine Antwort nach Neustart des Adapters' + (this.writeErr ? ' – ' + this.writeErr : ''));
+        if (!this.connected || gen !== this.gen) return;
+      }
       const fresh = {};
       for (const [ecu, did, key, f, prio] of PIDS) {
         if (this.round % prio !== 0) continue;
@@ -305,13 +319,7 @@ export class OBD extends EventTarget {
       }
       // drei Runden ohne Antwort (Auto nach dem Laden neu gestartet, Adapter hängt): Adapter neu initialisieren
       if (!Object.keys(fresh).length) {
-        if (++empty >= 3 && this.lastResp === T('keine Antwort', 'no reply') && (this.restarts = (this.restarts || 0) + 1) >= 2) {
-          // Adapter antwortet gar nicht mehr: Bluetooth ganz neu aufbauen
-          this.restarts = 0; this.status(T('Adapter stumm – Bluetooth wird neu verbunden …', 'Adapter silent – reconnecting Bluetooth …'), 'warn');
-          this.connected = false; this.stopLoop = true; try { this.device.gatt?.disconnect(); } catch {}
-          setTimeout(() => this.reconnect(), 2000); return;
-        }
-        if (empty >= 3) { empty = 0; this.ecu = null; this.status(T('Keine Werte – Adapter wird neu gestartet …', 'No values – restarting adapter …') + ' [' + (this.lastResp || '') + ']', 'warn'); console.warn('OBD leer:', this.lastResp); await this.send('ATWS', 3000); await this.init(); }
+        if (++empty >= 3) { empty = 0; this.ecu = null; this.status(T('Keine Werte – Adapter wird neu gestartet …', 'No values – restarting adapter …') + ' [' + (this.lastResp || '') + ']', 'warn'); console.warn('OBD leer:', this.lastResp); await this.send('ATWS', 3000); await this.init(); }
       } else empty = 0;
       if (Object.keys(fresh).length) {
         this.lastUpdate = Date.now(); this.restarts = 0;

@@ -19,7 +19,7 @@ export class Stats {
     try {
       const o = JSON.parse(localStorage.getItem('g6rp.open') || 'null');
       if (o && Date.now() - (o.at || 0) < 30 * 60000) {
-        if (o.trip) { this.trip = { ...o.trip, gaps: true, lastPos: null }; }
+        if (o.trip) { this.trip = { ...o.trip, gaps: true, lastPos: null }; this.lastData = o.at; }
         if (o.charge) { this.charge = { ...o.charge, gaps: true }; }
       } else if (o?.trip) {
         // länger als 30 min weg: angefangene Fahrt nicht verwerfen, sondern mit dem letzten bekannten Stand abschließen
@@ -55,6 +55,9 @@ export class Stats {
     const charging = [2, 3, 4].includes(d.chg) || (d.powerKW != null && d.powerKW < -3 && (d.speed ?? 0) < 1);
     // Datenlücke (Verbindung weg, App im Hintergrund): Verbrauch dann über den Akkustand statt über die aufsummierte Leistung
     if (this.lastData && now - this.lastData > 30000) { if (this.trip) this.trip.gaps = true; if (this.charge) this.charge.gaps = true; }
+    // Nach einer Pause (Verbindung weg, App neu geladen) steht der Kilometerstand still → die Fahrt endete beim Halt.
+    // Sonst bliebe sie offen, bis nach dem Weiterfahren 10 min Stillstand gemessen werden, und tauchte lange nicht in der Liste auf.
+    if (this.trip && this.lastData && now - this.lastData > 8 * 60000 && d.odo != null && this.trip.odo1 != null && d.odo - this.trip.odo1 < 0.5) this.endTrip('Pause', this.lastData);
     this.lastData = now;
     // Lücke seit dem letzten Stand (App zu, OBD weg): erst mit frischem Kilometerstand auswerten
     if (this.seen && now - this.seen.t > 5 * 60000) this.gapFrom = this.seen;
@@ -89,6 +92,7 @@ export class Stats {
       if (this.stillSince && now - this.stillSince > 10 * 60000) this.endTrip('Stillstand');
     }
     this.persist(now);
+    if (now - (this.liveT || 0) > 15000) { this.liveT = now; this.refreshLive(); }
   }
   persist(now = Date.now(), force = false) {
     if (!force && now - (this.persistT || 0) < 15000) return;
@@ -100,7 +104,7 @@ export class Stats {
   }
   endTrip(why, endT = Date.now()) {
     const t = this.trip; this.trip = null; this.stillSince = null; this.persist(Date.now(), true);
-    $('#tripChip').classList.add('hidden');
+    $('#tripChip').classList.add('hidden'); this.refreshLive();
     if (!t) return;
     const km = t.odo0 != null && t.odo1 != null && t.odo1 > t.odo0 ? t.odo1 - t.odo0 : t.gpsM / 1000;
     this.persist(Date.now(), true);
@@ -255,7 +259,7 @@ export class Stats {
     const f = personalFactor(), n = S.trips.filter(x => !x.gap && !x.incomplete && x.modelKWh > 0.5 && x.kWh > 0.3 && x.km >= 10).length;
     $('#factorBox').innerHTML = n ? `<div style="font-size:40px;font-weight:800">${fmtNum(f, 2)}</div><div class="small">${TT_(`aus ${n} Fahrt${n === 1 ? '' : 'en'} · du brauchst ${f >= 1 ? fmtNum((f - 1) * 100, 0) + ' % mehr' : fmtNum((1 - f) * 100, 0) + ' % weniger'} als das Modell`, `from ${n} trip${n === 1 ? '' : 's'} · you need ${f >= 1 ? fmtNum((f - 1) * 100, 0) + ' % more' : fmtNum((1 - f) * 100, 0) + ' % less'} than the model`)}</div>` : `<div>${TT_('— Noch keine Fahrten. Das Modell rechnet mit Faktor 1,00.', '— No trips yet. The model uses factor 1.00.')}</div>`;
     const tl2 = S.trips.slice().reverse().slice(0, 80);
-    $('#tripList').innerHTML = tl2.map(x => `<div class="item" data-tid="${esc(x.id)}"><span class="cdot" style="background:${x.auto ? '#3e6ae1' : '#8a9099'}"></span><div><b>${new Date(x.start).toLocaleDateString(S.uiLang === 'en' ? 'en-GB' : 'de-DE')} ${x.auto ? fmtTime(x.start) + '–' + fmtTime(x.end) : ''}</b> · ${fmtNum(x.km)} km · ${x.incomplete ? `<span class="warn">${TT_('Energie unbekannt – Ladevorgang dazwischen fehlt?', 'energy unknown – charge in between missing?')}</span>` : `${fmtNum(x.kWh)} kWh · <b>${fmtNum(x.kWh / x.km * 100)} kWh/100</b>`}${x.gap ? ` <span class="small muted">(${TT_('ergänzt aus Kilometerstand', 'added from odometer')}${x.est ? TT_(', Verbrauch geschätzt – Ladung dazwischen bitte von Hand eintragen', ', consumption estimated – please add the charge in between') : ''})</span>` : ''}${x.edited ? ` <span class="small muted">(${TT_('korrigiert', 'corrected')})</span>` : ''}<div class="small muted">Ø ${x.avgSpeed} km/h${x.temp != null ? ' · ' + Math.round(x.temp) + ' °C' : ''}${x.socFrom != null ? ` · ${Math.round(x.socFrom)} → ${Math.round(x.socTo)} %` : ''} · ${TT_('Modell', 'model')} ${fmtNum(x.modelKWh)} kWh${x.note ? ' · ' + esc(x.note) : ''}</div></div><div class="row" style="gap:6px;flex-wrap:nowrap"><button class="btn" data-ted aria-label="${TT_('Bearbeiten', 'Edit')}">✎</button><button class="btn" data-tdel aria-label="${TT_('Löschen', 'Delete')}">✕</button></div></div>`).join('') || `<div class="small muted">${TT_('Noch keine Fahrten.', 'No trips yet.')}</div>`;
+    $('#tripList').innerHTML = this.liveRow() + tl2.map(x => `<div class="item" data-tid="${esc(x.id)}"><span class="cdot" style="background:${x.auto ? '#3e6ae1' : '#8a9099'}"></span><div><b>${new Date(x.start).toLocaleDateString(S.uiLang === 'en' ? 'en-GB' : 'de-DE')} ${x.auto ? fmtTime(x.start) + '–' + fmtTime(x.end) : ''}</b> · ${fmtNum(x.km)} km · ${x.incomplete ? `<span class="warn">${TT_('Energie unbekannt – Ladevorgang dazwischen fehlt?', 'energy unknown – charge in between missing?')}</span>` : `${fmtNum(x.kWh)} kWh · <b>${fmtNum(x.kWh / x.km * 100)} kWh/100</b>`}${x.gap ? ` <span class="small muted">(${TT_('ergänzt aus Kilometerstand', 'added from odometer')}${x.est ? TT_(', Verbrauch geschätzt – Ladung dazwischen bitte von Hand eintragen', ', consumption estimated – please add the charge in between') : ''})</span>` : ''}${x.edited ? ` <span class="small muted">(${TT_('korrigiert', 'corrected')})</span>` : ''}<div class="small muted">Ø ${x.avgSpeed} km/h${x.temp != null ? ' · ' + Math.round(x.temp) + ' °C' : ''}${x.socFrom != null ? ` · ${Math.round(x.socFrom)} → ${Math.round(x.socTo)} %` : ''} · ${TT_('Modell', 'model')} ${fmtNum(x.modelKWh)} kWh${x.note ? ' · ' + esc(x.note) : ''}</div></div><div class="row" style="gap:6px;flex-wrap:nowrap"><button class="btn" data-ted aria-label="${TT_('Bearbeiten', 'Edit')}">✎</button><button class="btn" data-tdel aria-label="${TT_('Löschen', 'Delete')}">✕</button></div></div>`).join('') || `<div class="small muted">${TT_('Noch keine Fahrten.', 'No trips yet.')}</div>`;
     $$('#tripList [data-tdel]').forEach(b => b.onclick = () => this.sureDelete(b, 't', b.closest('[data-tid]').dataset.tid));
     $$('#tripList [data-ted]').forEach(b => b.onclick = () => {
       const row = b.closest('[data-tid]'), x = S.trips.find(t => t.id === row.dataset.tid); if (!x) return;
@@ -271,6 +275,18 @@ export class Stats {
       };
     });
     this.renderCharges(ch, label);
+  }
+  // laufende Fahrt oben in der Liste – sie wird erst beim Halt gespeichert, soll aber sofort sichtbar sein
+  liveRow() {
+    const t = this.trip; if (!t) return '';
+    const km = t.odo0 != null && t.odo1 != null && t.odo1 > t.odo0 ? t.odo1 - t.odo0 : (t.gpsM || 0) / 1000;
+    const kWh = t.soc0 != null && t.soc1 != null ? Math.max(0, (t.soc0 - t.soc1) / 100 * S.vehicle.capacity) : null;
+    return `<div class="item" id="tripLive"><span class="cdot" style="background:#29a35a"></span><div><b>${TT_('Läuft', 'In progress')} · ${TT_('seit', 'since')} ${fmtTime(t.start)}</b> · ${fmtNum(km)} km${kWh != null && km >= 1 ? ` · ${fmtNum(kWh)} kWh · <b>${fmtNum(kWh / km * 100)} kWh/100</b>` : ''}<div class="small muted">${TT_('Wird beim Halt gespeichert (10 min Stillstand oder Pause der Verbindung).', 'Saved when you stop (10 min standstill or connection pause).')}</div></div></div>`;
+  }
+  refreshLive() {
+    const el = $('#tripLive'), list = $('#tripList'); if (!list) return;
+    const h = this.liveRow();
+    if (el) { if (h) el.outerHTML = h; else el.remove(); } else if (h) list.insertAdjacentHTML('afterbegin', h);
   }
   // Löschen mit zweitem Tipp (Systemdialoge wie confirm() blockiert der Auto-Browser)
   sureDelete(b, kind, id) {
