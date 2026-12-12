@@ -30,7 +30,7 @@ export class OBD extends EventTarget {
     this.lastUpdate = 0;
     // Verbindungsprotokoll für die Fehlersuche (bleibt im Gerät, wird mit dem Abgleich zum Mac übertragen)
     try { this.diag = JSON.parse(localStorage.getItem('g6rp.obdDiag') || '[]'); } catch { this.diag = []; }
-    this.log('app', 'Seite geladen');
+    this.log('app', 'Seite geladen · ' + (document.querySelector('#ver')?.textContent || ''));
     for (const ev of ['pagehide', 'pageshow', 'freeze', 'resume', 'online', 'offline']) addEventListener(ev, () => this.log(ev), { capture: true });
     document.addEventListener('visibilitychange', () => this.log('sichtbar', document.visibilityState));
     // Wachhund: kommen bei „verbunden“ 20 s keine Daten (Funkloch, App im Hintergrund), Verbindung neu aufbauen;
@@ -150,6 +150,9 @@ export class OBD extends EventTarget {
       const rank = sv => { const i = SERVICES.findIndex(x => typeof x === 'number' ? (sv.uuid || '').startsWith('0000' + x.toString(16).padStart(4, '0')) : sv.uuid === x); return i < 0 ? 99 : i; };
       svcs.sort((a, b) => rank(a) - rank(b));
       let ok = false, found = false;
+      // Unter Linux/BlueZ schlagen Befehle direkt nach dem Verbinden oft fehl („GATT operation failed“), bis der Stack
+      // die Verbindung fertig aufgebaut hat – kurz warten und je Dienst bis zu dreimal versuchen
+      await new Promise(r => setTimeout(r, 1200));
       for (const sv of svcs) {
         let w = null, n = null;
         for (const c of await sv.getCharacteristics().catch(() => [])) {
@@ -163,12 +166,20 @@ export class OBD extends EventTarget {
         // Benachrichtigungen erst ab-, dann wieder anmelden: Der Bluetooth-Stack unter Linux (BlueZ, auch im Auto-Browser)
         // merkt sich nach einem Schlaf/Neuverbinden „ist angemeldet“, schreibt die Anmeldung aber nicht neu zum Adapter –
         // dann sendet der Adapter seine Antworten ins Leere („Adapter antwortet nicht“)
-        try { await n.stopNotifications(); } catch {}
-        await new Promise(r => setTimeout(r, 250));
-        try { await n.startNotifications(); } catch (e) { this.log('notify-Fehler', e.name + ' ' + e.message); continue; }
         if (!n._g6) { n.addEventListener('characteristicvaluechanged', e => this.onData(e)); n._g6 = true; }
-        if (await this.init()) { ok = true; break; }
-        this.log('init', 'keine Antwort über ' + (sv.uuid || '').slice(4, 8));
+        const name = (sv.uuid || '').slice(4, 8);
+        for (let k = 1; k <= 3 && !ok; k++) {
+          if (dev.gatt.connected === false) { this.log('gatt', 'Verbindung weg vor Versuch ' + k); break; }
+          try { await n.stopNotifications(); } catch {}
+          await new Promise(r => setTimeout(r, 300));
+          try { await n.startNotifications(); }
+          catch (e) { this.log('notify-Fehler', `${name} Versuch ${k}: ${e.name} ${e.message}`); await new Promise(r => setTimeout(r, 1500 * k)); continue; }
+          this.writeErr = null;
+          if (await this.init()) { ok = true; break; }
+          this.log('init', `keine Antwort über ${name} (Versuch ${k})${this.writeErr ? ' – Schreibfehler: ' + this.writeErr : ''}`);
+          await new Promise(r => setTimeout(r, 1500 * k));
+        }
+        if (ok) break;
       }
       if (!found) throw new Error(T('Adapter-Schnittstelle nicht gefunden', 'Adapter interface not found'));
       if (!ok) throw new Error(T('Adapter antwortet nicht – Auto schläft? Tür öffnen oder Bremse treten; die App verbindet dann von selbst. Hilft das nicht: Infotainment-Soft-Reset.', 'Adapter does not answer – car asleep? Open a door or press the brake; the app then reconnects by itself. If not: infotainment soft reset.'));
@@ -242,7 +253,7 @@ export class OBD extends EventTarget {
         const data = enc.encode(cmd + '\r');
         if (this.w.properties.writeWithoutResponse) await this.w.writeValueWithoutResponse(data);
         else await this.w.writeValue(data);
-      } catch { clearTimeout(t); this.pending = null; resolve(null); }
+      } catch (e) { this.writeErr = (e.name || '') + ' ' + (e.message || ''); clearTimeout(t); this.pending = null; resolve(null); }
     });
   }
   /** true, wenn der Adapter antwortet */

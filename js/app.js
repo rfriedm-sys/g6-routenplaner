@@ -16,8 +16,9 @@ import { serverHealth, serverFetch, whoAmI, serverUrl } from './server.js';
 import { VOICES, speakNatural, voiceState, bestVoice } from './voice.js';
 import { applyLang } from './i18n.js';
 
-export const VERSION = '0.19.1';
+export const VERSION = '0.19.2';
 const NEWS = [
+  ['0.19.2', ['OBD: nach dem Verbinden kurze Pause und je Bluetooth-Dienst bis zu drei Versuche (das Protokoll zeigte „GATT operation failed“ direkt nach dem Verbinden); Schreibfehler werden protokolliert; App-Version steht im Protokoll']],
   ['0.19.1', ['OBD nach einem Stopp: Benachrichtigungen des Adapters werden bei jedem Verbinden ab- und neu angemeldet (der Bluetooth-Stack des Auto-Browsers verlor sie nach dem Schlafen, der Adapter „antwortete nicht“)']],
   ['0.19.0', ['OBD-Verbindungsprotokoll: jeder Verbindungsschritt, Fehler und jedes Hintergrund-/Vordergrund-Ereignis wird mitgeschrieben (Einstellungen → Fahrzeug & OBD) und zur Fehlersuche an den Mac übertragen', 'Automatisch verbinden gibt nicht mehr nach 2 Minuten auf, sondern versucht es weiter, solange die App sichtbar ist; nach Radio/CarPlay sofort neuer Versuch', 'Verbindungsaufbau mit Zeitlimit; schläft der Adapter, wartet die App auf sein Funksignal (wo der Browser das kann); bei jedem Neuversuch frisches Geräte-Objekt']],
   ['0.18.6', ['Ansagen: nie mehr zwei Stimmen übereinander – eine neue Ansage beendet die laufende, auch wenn die natürliche Stimme noch lädt', 'Browser-Stimme: beste verfügbare Stimme (z. B. Anna, Daniel, Google), nie die Spaß-Stimmen von macOS']],
@@ -1319,10 +1320,11 @@ if (S.obd.autoConnect && obd.supported) {
 }
 // Verbindungsprotokoll dieses Geräts in den Abgleich geben (so kann es am Mac ausgewertet werden)
 const DEV_ID = (() => { try { let id = localStorage.getItem('g6rp.devId'); if (!id) { id = Math.random().toString(36).slice(2, 8); localStorage.setItem('g6rp.devId', id); } return id; } catch { return 'x'; } })();
+obd.log('version', 'v' + VERSION);
 let diagDirty = false;
 const pushDiag = () => {
   if (!diagDirty) return; diagDirty = false;
-  S.diag = { ...(S.diag || {}), [DEV_ID]: { ua: /Linux x86_64|X11/.test(navigator.userAgent) ? 'Auto' : /Mac/.test(navigator.userAgent) ? 'Mac' : 'Gerät', at: Date.now(), log: obd.diag.slice(-250) } };
+  S.diag = { ...(S.diag || {}), [DEV_ID]: { ua: /Linux x86_64|X11/.test(navigator.userAgent) ? 'Auto' : /Mac/.test(navigator.userAgent) ? 'Mac' : 'Gerät', at: Date.now(), log: obd.diag.slice(-450) } };
   save();
 };
 obd.addEventListener('diag', () => { renderObdDiag(); diagDirty = true; });
